@@ -1,0 +1,7 @@
+{% extends "cabinet/base.html" %}
+{% block title %}Прогресс {{ job.public_id }}{% endblock %}
+{% block content %}
+<section class="card" id="progress-root" data-progress-url="{% url 'job_progress_fragment' job.public_id %}" data-summary-url="{% url 'job_summary' job.public_id %}">
+  {% include "cabinet/progress_fragment.html" %}
+</section>
+{% endblock %}

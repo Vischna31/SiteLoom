@@ -31,7 +31,8 @@ build/
 *.zip
 uploads/
 snapshots/
-reports/
 playwright-report/
 test-results/
 .DS_Store
+var/
+!.gitkeep

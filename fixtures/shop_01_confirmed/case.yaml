@@ -1,0 +1,25 @@
+id: shop_01_confirmed
+profile_id: ecommerce
+profile_version: 1.0.0
+crawl_meta:
+  target_domain: severny-dom.example
+  plan_closed: true
+  pages_fetched: 3
+  pages_failed: 0
+  pages_skipped_robots: 0
+  limits_hit: []
+documents:
+- file: index.html
+  url: https://severny-dom.example/
+  format: HTML
+- file: delivery.xlsx
+  url: https://severny-dom.example/delivery.xlsx
+  format: XLSX
+- file: delivery.csv
+  url: https://severny-dom.example/delivery.csv
+  format: CSV
+expected:
+  SHOP_DELIVERY_TERMS: confirmed
+  SHOP_DELIVERY_COST: confirmed
+  SHOP_RETURN_POLICY: confirmed
+  COMMON_ORG_CONTACTS: confirmed

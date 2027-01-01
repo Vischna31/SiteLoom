@@ -1,0 +1,17 @@
+id: edu_05_not_applicable
+profile_id: edu_center
+profile_version: 1.0.0
+crawl_meta:
+  target_domain: vector-edu.example
+  plan_closed: true
+  pages_fetched: 1
+  pages_failed: 0
+  pages_skipped_robots: 0
+  limits_hit: []
+documents:
+- file: index.html
+  url: https://vector-edu.example/
+  format: HTML
+expected:
+  EDU_PRICE: not_applicable
+  EDU_PROGRAM: confirmed

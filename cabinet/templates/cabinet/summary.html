@@ -1,0 +1,46 @@
+{% extends "cabinet/base.html" %}
+{% load cabinet_extras %}
+{% block title %}Сводка {{ job.public_id }}{% endblock %}
+{% block content %}
+<section class="card">
+  <h1>Сводка аудита</h1>
+  <p>{{ job.target_url }} · {{ job.profile_id }} v{{ job.profile_version }}</p>
+  <p>
+    <a href="{% url 'export_report' job.public_id %}?format=html">Экспорт HTML</a>
+    ·
+    <a href="{% url 'export_report' job.public_id %}?format=json">Экспорт JSON</a>
+  </p>
+  {% with d=report.denominators %}
+  <h2>Для руководителя</h2>
+  <ul>
+    <li>Подтверждено: {{ d.confirmed }} / {{ d.applicable }} применимых (всего критериев: {{ d.total_criteria }})</li>
+    <li>Требуют исправления: {{ d.contradicted }} / {{ d.applicable }}</li>
+    <li>Недостаточно данных: {{ d.insufficient }} / {{ d.applicable }}</li>
+    <li>Неполное покрытие: {{ d.incomplete_coverage }} / {{ d.applicable }}</li>
+    <li>Техническая ошибка: {{ d.technical_error }} / {{ d.applicable }}</li>
+    <li>Не применимо: {{ d.not_applicable }} / {{ d.total_criteria }}</li>
+    <li>Решения специалиста: {{ d.human_decided }} / {{ d.total_criteria }}</li>
+  </ul>
+  {% endwith %}
+  <h2>Покрытие и ограничения</h2>
+  <p>Страниц загружено: {{ report.coverage.pages_fetched }} · ошибки: {{ report.coverage.pages_failed }} · robots.txt: {{ report.coverage.pages_skipped_robots }}</p>
+  <p>{{ report.coverage.static_mode_note }}</p>
+  <p>Пропуски: {{ report.coverage.coverage_gaps|join:"; "|default:"нет" }}</p>
+</section>
+<section class="card">
+  <h2>Критерии</h2>
+  <table>
+    <thead><tr><th>Код</th><th>Критерий</th><th>Автовывод</th><th>Специалист</th></tr></thead>
+    <tbody>
+    {% for item in report.criteria_results %}
+      <tr>
+        <td><a href="{% url 'criterion_detail' job.public_id item.criterion_id %}">{{ item.criterion_id }}</a></td>
+        <td>{{ item.title }}</td>
+        <td>{{ item.auto_assessment.status_label }}</td>
+        <td>{% if item.human_decision %}{{ item.human_decision.status|status_label }}{% else %}Не принято{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endblock %}

@@ -1,0 +1,243 @@
+from pathlib import Path
+
+from django.conf import settings
+from django.contrib.auth import authenticate, login, logout
+from django.contrib.auth.decorators import login_required
+from django.http import Http404, HttpResponse, HttpResponseForbidden
+from django.shortcuts import get_object_or_404, redirect, render
+from django.views.decorators.http import require_http_methods
+
+from audit_core.profile_loader import discover_profiles
+from audit_core.statuses import STATUS_LABELS, STATUSES
+from cabinet.models import AuditJob, CriterionResult, ManualDecision, DecisionRevision, Snapshot
+from cabinet.services import new_public_id, refresh_report
+from crawler.url_policy import UrlPolicyError, normalize_public_url
+from reports.export import export_html, export_json
+
+
+def _membership(request):
+    membership = getattr(request.user, "membership", None)
+    if membership is None:
+        raise Http404()
+    return membership
+
+
+def _job(request, public_id: str) -> AuditJob:
+    membership = _membership(request)
+    try:
+        return AuditJob.objects.get(organization=membership.organization, public_id=public_id)
+    except AuditJob.DoesNotExist as exc:
+        raise Http404() from exc
+
+
+def login_view(request):
+    error = ""
+    if request.method == "POST":
+        user = authenticate(request, username=request.POST.get("username"), password=request.POST.get("password"))
+        if user:
+            login(request, user)
+            return redirect("home")
+        error = "Неверное имя или пароль."
+    return render(request, "cabinet/login.html", {"error": error})
+
+
+def logout_view(request):
+    logout(request)
+    return redirect("login")
+
+
+@login_required
+def home(request):
+    membership = _membership(request)
+    jobs = AuditJob.objects.filter(organization=membership.organization)[:30]
+    profiles = discover_profiles(settings.PROFILES_DIR)
+    fixtures = sorted(p.name for p in Path(settings.FIXTURES_DIR).iterdir() if (p / "case.yaml").exists())
+    return render(
+        request,
+        "cabinet/home.html",
+        {"jobs": jobs, "profiles": profiles, "fixtures": fixtures, "role": membership.role},
+    )
+
+
+@login_required
+@require_http_methods(["POST"])
+def start_audit(request):
+    membership = _membership(request)
+    if membership.role == "manager":
+        return HttpResponseForbidden("Руководитель не запускает проверки.")
+    mode = request.POST.get("mode") or "crawl"
+    profile_id = request.POST.get("profile_id")
+    profiles = {p.profile_id: p for p in discover_profiles(settings.PROFILES_DIR)}
+    profile = profiles.get(profile_id)
+    if not profile:
+        return redirect("home")
+    job = AuditJob(
+        public_id=new_public_id(),
+        organization=membership.organization,
+        created_by=request.user,
+        profile_id=profile.profile_id,
+        profile_version=profile.profile_version,
+        note=request.POST.get("note") or "",
+        max_pages=max(1, min(int(request.POST.get("max_pages") or 30), 100)),
+        max_depth=max(0, min(int(request.POST.get("max_depth") or 3), 6)),
+        timeout_sec=max(30, min(int(request.POST.get("timeout_sec") or 180), 600)),
+        respect_robots=request.POST.get("respect_robots") != "0",
+        mode=mode,
+    )
+    if mode == "fixture":
+        fixture_id = request.POST.get("fixture_id") or ""
+        case_dir = Path(settings.FIXTURES_DIR) / fixture_id
+        if not (case_dir / "case.yaml").exists():
+            return redirect("home")
+        job.fixture_id = fixture_id
+        job.target_url = f"fixture://{fixture_id}"
+        from cabinet.pipeline import load_fixture_case
+
+        case = load_fixture_case(case_dir)
+        job.profile_id = case["profile_id"]
+        job.profile_version = case.get("profile_version") or profile.profile_version
+    else:
+        try:
+            url, _ = normalize_public_url(request.POST.get("target_url") or "")
+        except UrlPolicyError:
+            return render(
+                request,
+                "cabinet/home.html",
+                {
+                    "jobs": AuditJob.objects.filter(organization=membership.organization)[:30],
+                    "profiles": discover_profiles(settings.PROFILES_DIR),
+                    "fixtures": sorted(p.name for p in Path(settings.FIXTURES_DIR).iterdir() if (p / "case.yaml").exists()),
+                    "role": membership.role,
+                    "error": "Укажите публичный HTTP(S) адрес без локальных и служебных имён.",
+                },
+            )
+        job.target_url = url
+    job.save()
+    return redirect("job_progress", public_id=job.public_id)
+
+
+@login_required
+def job_progress(request, public_id):
+    job = _job(request, public_id)
+    if job.status in {"completed", "completed_with_gaps"}:
+        return redirect("job_summary", public_id=job.public_id)
+    return render(request, "cabinet/progress.html", {"job": job})
+
+
+@login_required
+def job_progress_fragment(request, public_id):
+    job = _job(request, public_id)
+    return render(request, "cabinet/progress_fragment.html", {"job": job})
+
+
+@login_required
+@require_http_methods(["POST"])
+def cancel_job(request, public_id):
+    job = _job(request, public_id)
+    membership = _membership(request)
+    if membership.role == "manager":
+        return HttpResponseForbidden("Недостаточно прав.")
+    if job.status in {"queued", "running"}:
+        job.cancel_requested = True
+        job.status = "canceling" if job.status == "running" else "canceled"
+        job.save(update_fields=["cancel_requested", "status"])
+    return redirect("job_progress", public_id=job.public_id)
+
+
+@login_required
+def job_summary(request, public_id):
+    job = _job(request, public_id)
+    report = job.report or refresh_report(job)
+    return render(request, "cabinet/summary.html", {"job": job, "report": report, "labels": STATUS_LABELS})
+
+
+@login_required
+def criterion_detail(request, public_id, criterion_id):
+    job = _job(request, public_id)
+    row = get_object_or_404(CriterionResult, job=job, criterion_id=criterion_id)
+    decision = ManualDecision.objects.filter(job=job, criterion_id=criterion_id).first()
+    history = decision.history.all() if decision else []
+    membership = _membership(request)
+    return render(
+        request,
+        "cabinet/criterion.html",
+        {
+            "job": job,
+            "row": row.payload,
+            "decision": decision,
+            "history": history,
+            "labels": STATUS_LABELS,
+            "statuses": STATUSES,
+            "can_decide": membership.role in {"specialist", "admin"},
+        },
+    )
+
+
+@login_required
+@require_http_methods(["POST"])
+def save_decision(request, public_id, criterion_id):
+    membership = _membership(request)
+    if membership.role not in {"specialist", "admin"}:
+        return HttpResponseForbidden("Решение может записать только специалист.")
+    job = _job(request, public_id)
+    get_object_or_404(CriterionResult, job=job, criterion_id=criterion_id)
+    status = request.POST.get("status")
+    rationale = (request.POST.get("rationale") or "").strip()
+    if status not in STATUSES or len(rationale) < 8:
+        return redirect("criterion_detail", public_id=public_id, criterion_id=criterion_id)
+    current = ManualDecision.objects.filter(job=job, criterion_id=criterion_id).first()
+    if_match = request.POST.get("revision")
+    if current and if_match and str(current.revision) != str(if_match):
+        return HttpResponse("Ревизия устарела", status=412)
+    if current:
+        current.status = status
+        current.rationale = rationale
+        current.author = request.user
+        current.revision += 1
+        current.save()
+        DecisionRevision.objects.create(
+            decision=current, status=status, rationale=rationale, author=request.user, revision=current.revision
+        )
+    else:
+        current = ManualDecision.objects.create(
+            job=job,
+            criterion_id=criterion_id,
+            status=status,
+            rationale=rationale,
+            author=request.user,
+            revision=1,
+        )
+        DecisionRevision.objects.create(
+            decision=current, status=status, rationale=rationale, author=request.user, revision=1
+        )
+    refresh_report(job)
+    return redirect("criterion_detail", public_id=public_id, criterion_id=criterion_id)
+
+
+@login_required
+def export_report(request, public_id):
+    job = _job(request, public_id)
+    report = job.report or refresh_report(job)
+    fmt = request.GET.get("format") or "html"
+    if fmt == "json":
+        response = HttpResponse(export_json(report), content_type="application/json; charset=utf-8")
+        response["Content-Disposition"] = f'inline; filename="{job.public_id}.json"'
+        return response
+    response = HttpResponse(export_html(report), content_type="text/html; charset=utf-8")
+    response["Content-Disposition"] = f'inline; filename="{job.public_id}.html"'
+    return response
+
+
+@login_required
+def download_snapshot(request, public_id, snapshot_id):
+    job = _job(request, public_id)
+    snap = get_object_or_404(Snapshot, job=job, snapshot_id=snapshot_id)
+    path = Path(snap.storage_path)
+    if not path.exists():
+        raise Http404()
+    data = path.read_bytes()
+    response = HttpResponse(data, content_type="application/octet-stream")
+    response["Content-Disposition"] = f'attachment; filename="{snap.snapshot_id}"'
+    response["X-Content-Type-Options"] = "nosniff"
+    response["Content-Security-Policy"] = "sandbox"
+    return response

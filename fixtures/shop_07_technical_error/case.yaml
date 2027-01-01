@@ -1,0 +1,19 @@
+id: shop_07_technical_error
+profile_id: ecommerce
+profile_version: 1.0.0
+crawl_meta:
+  target_domain: severny-dom.example
+  plan_closed: true
+  pages_fetched: 2
+  pages_failed: 1
+  pages_skipped_robots: 0
+  limits_hit: []
+documents:
+- file: index.html
+  url: https://severny-dom.example/
+  format: HTML
+- file: broken.xlsx
+  url: https://severny-dom.example/delivery.xlsx
+  format: XLSX
+expected:
+  COMMON_ORG_CONTACTS: confirmed

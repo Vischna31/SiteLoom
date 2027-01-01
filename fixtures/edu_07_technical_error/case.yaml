@@ -1,0 +1,19 @@
+id: edu_07_technical_error
+profile_id: edu_center
+profile_version: 1.0.0
+crawl_meta:
+  target_domain: vector-edu.example
+  plan_closed: true
+  pages_fetched: 2
+  pages_failed: 1
+  pages_skipped_robots: 0
+  limits_hit: []
+documents:
+- file: index.html
+  url: https://vector-edu.example/
+  format: HTML
+- file: broken.pdf
+  url: https://vector-edu.example/price.pdf
+  format: PDF
+expected:
+  EDU_PROGRAM: confirmed

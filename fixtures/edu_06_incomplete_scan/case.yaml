@@ -1,0 +1,20 @@
+id: edu_06_incomplete_scan
+profile_id: edu_center
+profile_version: 1.0.0
+crawl_meta:
+  target_domain: vector-edu.example
+  plan_closed: true
+  pages_fetched: 2
+  pages_failed: 0
+  pages_skipped_robots: 0
+  limits_hit: []
+documents:
+- file: index.html
+  url: https://vector-edu.example/
+  format: HTML
+- file: duration-scan.pdf
+  url: https://vector-edu.example/duration-scan.pdf
+  format: PDF
+expected:
+  EDU_DURATION: incomplete_coverage
+  EDU_PROGRAM: confirmed

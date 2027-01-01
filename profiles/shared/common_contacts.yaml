@@ -1,0 +1,45 @@
+schema_version: "1.0"
+profile_id: shared_common_contacts
+profile_version: "1.0.0"
+title: Общие контакты организации
+criteria:
+  - criterion_id: COMMON_ORG_CONTACTS
+    title: Реквизиты и контакты организации
+    statement: На публичном сайте размещены наименование организации и хотя бы один действующий канал связи (телефон или email) с привязкой к организации.
+    category: common
+    applicability:
+      mode: always
+      basis_text: Применимо всегда для публичного сайта организации
+    allowed_sources: [HTML, PDF]
+    required_fields: [organization_name, contact_value]
+    extractors:
+      - id: org_name
+        op: text_regex
+        pattern: '(?P<organization_name>(?:ООО|АО|ПАО|ИП|Учебный центр|Магазин)\s*[«"][^»"]{2,80}[»"])'
+      - id: phone
+        op: text_regex
+        pattern: '(?P<contact_phone>(?:\+7|8)[\s\-(]*\d{3}[\s\-)]*\d{3}[\s\-]*\d{2}[\s\-]*\d{2})'
+        value_types:
+          contact_phone: contact_phone
+          contact_value: contact_phone
+      - id: email
+        op: text_regex
+        pattern: '(?P<contact_email>[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,})'
+        value_types:
+          contact_email: contact_email
+          contact_value: contact_email
+      - id: contacts_near_org
+        op: keyword_proximity
+        group_a: [телефон, email, почта, контакт]
+        group_b: [организация, ООО, центр, магазин, связа]
+        max_chars: 240
+    conflict_policy:
+      same_object_keys: [organization]
+      rule: different_values_same_context_is_contradiction
+      compare_field: organization_name
+    sufficiency:
+      mode: all
+      min_verified_observations: 1
+      require_coherence_in_single_doc: false
+      parts: [organization_name, contact_value]
+    next_action_hint: Сверьте наименование и контакты с открытыми реквизитами организации.
