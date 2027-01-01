@@ -83,7 +83,14 @@ def _read_limited(resp: http.client.HTTPResponse, limit: int = MAX_BYTES) -> byt
     return b"".join(chunks)
 
 
-def fetch_once(url: str, *, resolver=resolve_public_ips) -> FetchResult:
+def fetch_once(
+    url: str,
+    *,
+    resolver=resolve_public_ips,
+    connector=None,
+    verify_peer: bool = True,
+    max_bytes: int = MAX_BYTES,
+) -> FetchResult:
     try:
         normalized, _domain = normalize_public_url(url)
     except UrlPolicyError as exc:
@@ -101,11 +108,22 @@ def fetch_once(url: str, *, resolver=resolve_public_ips) -> FetchResult:
         path += "?" + parts.query
     conn: http.client.HTTPConnection
     try:
-        if parts.scheme == "https":
+        if connector is not None:
+            conn = http.client.HTTPConnection(host, port=port, timeout=READ_TIMEOUT)
+            conn.sock = connector(host, port, pinned)
+        elif parts.scheme == "https":
             conn = PinnedHTTPSConnection(host, pinned, port=port, timeout=READ_TIMEOUT)
+            conn.connect()
         else:
             conn = PinnedHTTPConnection(host, pinned, port=port, timeout=READ_TIMEOUT)
-        conn.connect()
+            conn.connect()
+        if verify_peer:
+            peer = conn.sock.getpeername()[0]
+            import ipaddress
+
+            if peer != pinned or is_blocked_ip(ipaddress.ip_address(peer)):
+                conn.close()
+                return FetchResult("blocked", 0, "", b"", normalized, error="peer_mismatch", peer_ip=peer)
         conn.sock.settimeout(READ_TIMEOUT)
         conn.request(
             "GET",
@@ -122,11 +140,11 @@ def fetch_once(url: str, *, resolver=resolve_public_ips) -> FetchResult:
         ctype = resp.getheader("Content-Type") or ""
         location = resp.getheader("Location") or ""
         length = resp.getheader("Content-Length")
-        if length and length.isdigit() and int(length) > MAX_BYTES:
+        if length and length.isdigit() and int(length) > max_bytes:
             conn.close()
             return FetchResult("too_large", status, ctype, b"", normalized, error="too_large", peer_ip=pinned)
         try:
-            body = _read_limited(resp)
+            body = _read_limited(resp, limit=max_bytes)
         except ValueError:
             conn.close()
             return FetchResult("too_large", status, ctype, b"", normalized, error="too_large", peer_ip=pinned)
@@ -137,11 +155,25 @@ def fetch_once(url: str, *, resolver=resolve_public_ips) -> FetchResult:
         return FetchResult("network", 0, "", b"", normalized, error=str(exc)[:160], peer_ip=pinned)
 
 
-def fetch_with_redirects(url: str, *, resolver=resolve_public_ips, max_hops: int = MAX_REDIRECTS) -> FetchResult:
+def fetch_with_redirects(
+    url: str,
+    *,
+    resolver=resolve_public_ips,
+    max_hops: int = MAX_REDIRECTS,
+    connector=None,
+    verify_peer: bool = True,
+    max_bytes: int = MAX_BYTES,
+) -> FetchResult:
     current = url
     last = None
     for _ in range(max_hops + 1):
-        last = fetch_once(current, resolver=resolver)
+        last = fetch_once(
+            current,
+            resolver=resolver,
+            connector=connector,
+            verify_peer=verify_peer,
+            max_bytes=max_bytes,
+        )
         if last.http_status in {301, 302, 303, 307, 308} and last.redirect_url:
             try:
                 current, _ = normalize_public_url(last.redirect_url)

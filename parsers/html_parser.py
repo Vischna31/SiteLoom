@@ -88,7 +88,7 @@ def parse_html(data: bytes, *, snapshot_id: str, url: str, fetched_at: str, sha2
     issues: list[str] = []
     try:
         text = _decode(data)
-        parser = html.HTMLParser(encoding="utf-8", remove_comments=True)
+        parser = html.HTMLParser(encoding="utf-8", remove_comments=True, no_network=True)
         tree = html.fromstring(text, parser=parser)
     except Exception as exc:
         return ParsedDocument(

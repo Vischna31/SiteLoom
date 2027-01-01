@@ -33,6 +33,32 @@ def test_scan_pdf_unreadable():
     assert doc.parse_status == "unreadable_scan"
 
 
+def test_zip_uncompressed_limit_rejected():
+    import io
+    from zipfile import ZIP_DEFLATED, ZipFile
+
+    buf = io.BytesIO()
+    with ZipFile(buf, "w", compression=ZIP_DEFLATED) as zf:
+        zf.writestr("xl/workbook.xml", b"0" * 1000)
+        info = zf.getinfo("xl/workbook.xml")
+        info.file_size = 31_000_000
+    # ZipFile validates actual size on read; craft by patching after write is unreliable.
+    # Directly call checker with a real oversized archive of many stored bytes.
+    big = io.BytesIO()
+    with ZipFile(big, "w") as zf:
+        zf.writestr("pad.bin", b"a" * 100)
+    from parsers import sheet_parser
+
+    original = sheet_parser.MAX_UNCOMPRESSED
+    sheet_parser.MAX_UNCOMPRESSED = 10
+    try:
+        doc = parse_xlsx(big.getvalue(), snapshot_id="z2", url="https://example.org/a.xlsx", fetched_at="t")
+    finally:
+        sheet_parser.MAX_UNCOMPRESSED = original
+    assert doc.parse_status == "error"
+    assert "zip_bomb" in "".join(doc.issues)
+
+
 def test_zip_bomb_rejected(tmp_path):
     import io
     from zipfile import ZipFile

@@ -46,13 +46,37 @@ TEMPLATES = [
     }
 ]
 
-DATABASES = {
-    "default": {
-        "ENGINE": "django.db.backends.sqlite3",
-        "NAME": BASE_DIR / "var" / "siteloom.sqlite3",
-        "OPTIONS": {"timeout": 30},
+def _database_from_url(url: str) -> dict:
+    from urllib.parse import unquote, urlparse
+
+    parsed = urlparse(url)
+    if parsed.scheme in {"postgres", "postgresql"}:
+        return {
+            "ENGINE": "django.db.backends.postgresql",
+            "NAME": (parsed.path or "/siteloom").lstrip("/"),
+            "USER": unquote(parsed.username or ""),
+            "PASSWORD": unquote(parsed.password or ""),
+            "HOST": parsed.hostname or "127.0.0.1",
+            "PORT": str(parsed.port or 5432),
+        }
+    if parsed.scheme == "sqlite":
+        name = parsed.path or str(BASE_DIR / "var" / "siteloom.sqlite3")
+        if name.startswith("//"):
+            name = name[1:]
+        return {"ENGINE": "django.db.backends.sqlite3", "NAME": name, "OPTIONS": {"timeout": 30}}
+    raise ValueError("DATABASE_URL должен быть sqlite или postgresql")
+
+
+if os.environ.get("DATABASE_URL"):
+    DATABASES = {"default": _database_from_url(os.environ["DATABASE_URL"])}
+else:
+    DATABASES = {
+        "default": {
+            "ENGINE": "django.db.backends.sqlite3",
+            "NAME": BASE_DIR / "var" / "siteloom.sqlite3",
+            "OPTIONS": {"timeout": 30},
+        }
     }
-}
 
 AUTH_PASSWORD_VALIDATORS = []
 LANGUAGE_CODE = "ru-ru"
@@ -70,9 +94,11 @@ LOGOUT_REDIRECT_URL = "/login/"
 
 PROFILES_DIR = Path(os.environ.get("PROFILES_DIR", BASE_DIR / "profiles"))
 SNAPSHOT_DIR = Path(os.environ.get("SNAPSHOT_DIR", BASE_DIR / "var" / "snapshots"))
+SNAPSHOT_TTL_DAYS = int(os.environ.get("SNAPSHOT_TTL_DAYS", "30"))
 FIXTURES_DIR = BASE_DIR / "fixtures"
 SITELOOM_INLINE_WORKER = os.environ.get("SITELOOM_INLINE_WORKER", "1") == "1"
 PARSER_ISOLATE = os.environ.get("SITELOOM_PARSER_INLINE", "0") != "1"
+SITELOOM_VERSION = "0.1.0"
 
 (BASE_DIR / "var").mkdir(exist_ok=True)
 SNAPSHOT_DIR.mkdir(parents=True, exist_ok=True)

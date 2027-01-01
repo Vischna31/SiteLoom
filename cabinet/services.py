@@ -14,6 +14,7 @@ from audit_core.profile_loader import find_profile
 from audit_core.versions import ENGINE_VERSION
 from cabinet.models import AuditJob, CriterionResult, Snapshot
 from cabinet.pipeline import documents_from_fixture, load_fixture_case
+from cabinet.storage import snapshot_expiry, write_snapshot_bytes
 from crawler.crawl import CrawlLimits, crawl_site
 from crawler.url_policy import normalize_public_url
 from parsers.runner import parse_isolated
@@ -57,11 +58,7 @@ def refresh_report(job: AuditJob) -> dict:
 
 
 def _store_snapshot(job: AuditJob, snapshot_id: str, url: str, data: bytes, content_type: str, http_status: int, fetched_at: str) -> Snapshot:
-    digest = hashlib.sha256(data).hexdigest()
-    folder = Path(settings.SNAPSHOT_DIR) / job.public_id
-    folder.mkdir(parents=True, exist_ok=True)
-    path = folder / snapshot_id
-    path.write_bytes(data)
+    path, digest = write_snapshot_bytes(job.public_id, snapshot_id, data)
     parsed = parse_isolated(
         data,
         snapshot_id=snapshot_id,
@@ -85,6 +82,7 @@ def _store_snapshot(job: AuditJob, snapshot_id: str, url: str, data: bytes, cont
         storage_path=str(path),
         fetched_at=fetched_at,
         parsed=parsed.model_dump(),
+        expires_at=snapshot_expiry(),
     )
 
 
@@ -139,6 +137,12 @@ def run_job(job_id: int) -> None:
                 job.pages_fetched = i
                 job.last_step = f"{item['url']} · разобран фикстурный снимок"
                 job.save(update_fields=["pages_fetched", "last_step"])
+                job.refresh_from_db(fields=["cancel_requested"])
+                if job.cancel_requested:
+                    job.status = "canceled"
+                    job.finished_at = timezone.now()
+                    job.save(update_fields=["status", "finished_at"])
+                    return
             crawl_meta = dict(case["crawl_meta"])
             job.target_url = case["documents"][0]["url"]
             job.save(update_fields=["target_url"])

@@ -13,3 +13,13 @@ class CabinetConfig(AppConfig):
             from cabinet.worker import start_inline_worker
 
             start_inline_worker()
+
+        from django.db.backends.signals import connection_created
+
+        def _sqlite_wal(sender, connection, **kwargs):
+            if connection.vendor == "sqlite":
+                cursor = connection.cursor()
+                cursor.execute("PRAGMA journal_mode=WAL;")
+                cursor.execute("PRAGMA foreign_keys=ON;")
+
+        connection_created.connect(_sqlite_wal)

@@ -11,8 +11,10 @@ def test_profiles_validate():
     shop = validate_profile_file("profiles/ecommerce/v1.0.0.yaml")
     assert {c.criterion_id for c in edu.criteria} >= {"EDU_PROGRAM", "EDU_DURATION", "EDU_PRICE", "COMMON_ORG_CONTACTS"}
     assert {c.criterion_id for c in shop.criteria} >= {"SHOP_DELIVERY_TERMS", "SHOP_DELIVERY_COST", "SHOP_RETURN_POLICY"}
+    third = validate_profile_file("profiles/housing_demo/v1.0.0.yaml")
+    assert third.profile_id == "housing_demo"
     ids = {p.profile_id for p in discover_profiles()}
-    assert ids == {"edu_center", "ecommerce"}
+    assert {"edu_center", "ecommerce", "housing_demo"} <= ids
 
 
 def test_measure_without_45_catalog():
@@ -79,7 +81,7 @@ def test_inventory_bounds():
 def test_audit_core_has_no_medical_or_network_imports():
     root = Path("audit_core")
     banned_imports = ("django", "httpx", "socket", "urllib.request", "requests")
-    banned_text = ("медсайт", "medsite", "пациент")
+    banned_text = ("медсайт", "medsite", "пациент", "огрн с привязкой", "приказ минздрава")
     for path in root.glob("*.py"):
         text = path.read_text(encoding="utf-8")
         lowered = text.casefold()

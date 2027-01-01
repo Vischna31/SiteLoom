@@ -9,11 +9,26 @@ _started = False
 _lock = threading.Lock()
 
 
+def recover_stale_jobs(max_age_sec: int = 900) -> int:
+    from datetime import timedelta
+
+    from django.utils import timezone
+
+    from cabinet.models import AuditJob
+
+    cutoff = timezone.now() - timedelta(seconds=max_age_sec)
+    stale = AuditJob.objects.filter(status__in=["running", "canceling"], started_at__lt=cutoff)
+    return stale.update(status="queued")
+
+
 def process_one() -> bool:
     from cabinet.models import AuditJob
     from cabinet.services import run_job
+    from cabinet.storage import purge_expired_snapshots
 
     close_old_connections()
+    recover_stale_jobs()
+    purge_expired_snapshots()
     with transaction.atomic():
         job = (
             AuditJob.objects.select_for_update()

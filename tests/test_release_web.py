@@ -1,0 +1,147 @@
+import json
+import re
+
+import pytest
+from django.contrib.auth.models import User
+from django.test import Client
+from django.utils import timezone
+from datetime import timedelta
+
+from cabinet.models import AuditJob, Membership, Organization, Snapshot
+from cabinet.worker import process_one
+
+
+@pytest.fixture
+def users(db):
+    org = Organization.objects.create(name="Демо", slug="demo")
+    other = Organization.objects.create(name="Другая", slug="other")
+    specialist = User.objects.create_user("specialist", password="siteloom-demo")
+    manager = User.objects.create_user("manager", password="siteloom-demo")
+    stranger = User.objects.create_user("stranger", password="siteloom-demo")
+    Membership.objects.create(user=specialist, organization=org, role="specialist")
+    Membership.objects.create(user=manager, organization=org, role="manager")
+    Membership.objects.create(user=stranger, organization=other, role="specialist")
+    return specialist, manager, stranger
+
+
+def login(client, username):
+    assert client.login(username=username, password="siteloom-demo")
+
+
+def _run_fixture(client, fixture_id, profile_id):
+    client.post("/audits/start/", {"mode": "fixture", "profile_id": profile_id, "fixture_id": fixture_id})
+    process_one()
+    return AuditJob.objects.latest("created_at")
+
+
+@pytest.mark.django_db
+def test_csp_has_no_unsafe_inline(users):
+    client = Client()
+    login(client, "specialist")
+    response = client.get("/")
+    csp = response["Content-Security-Policy"]
+    assert "unsafe-inline" not in csp
+    assert "script-src 'self'" in csp
+    assert "default-src 'self'" in csp
+
+
+@pytest.mark.django_db
+def test_ui_api_exports_share_denominators(users):
+    client = Client()
+    login(client, "specialist")
+    job = _run_fixture(client, "edu_02_contradicted", "edu_center")
+    summary = client.get(f"/audits/{job.public_id}/summary/").content.decode()
+    api = client.get(f"/api/v1/audits/{job.public_id}").json()
+    html_resp = client.get(f"/audits/{job.public_id}/export/?format=html")
+    html = html_resp.content.decode()
+    assert "unsafe-inline" not in html_resp["Content-Security-Policy"]
+    assert "sha256-" in html_resp["Content-Security-Policy"]
+    payload = json.loads(client.get(f"/audits/{job.public_id}/export/?format=json").content.decode())
+    denom = payload["denominators"]
+    assert api["report"]["denominators"] == denom
+    needle = f"Подтверждено: {denom['confirmed']} / {denom['applicable']}"
+    assert needle in summary
+    assert needle in html
+    price_ui = client.get(f"/audits/{job.public_id}/criteria/EDU_PRICE/").content.decode()
+    assert "Противоречие" in price_ui
+    api_price = next(x for x in client.get(f"/api/v1/audits/{job.public_id}/criteria").json() if x["criterion_id"] == "EDU_PRICE")
+    json_price = next(x for x in payload["criteria_results"] if x["criterion_id"] == "EDU_PRICE")
+    assert api_price["auto_assessment"]["status"] == json_price["auto_assessment"]["status"] == "contradicted"
+
+
+@pytest.mark.django_db
+def test_manager_can_view_but_cannot_decide(users):
+    specialist = Client()
+    login(specialist, "specialist")
+    job = _run_fixture(specialist, "edu_01_confirmed", "edu_center")
+    manager = Client()
+    login(manager, "manager")
+    assert manager.get(f"/audits/{job.public_id}/summary/").status_code == 200
+    denied = manager.post(
+        f"/audits/{job.public_id}/criteria/EDU_PRICE/decision/",
+        {"status": "confirmed", "rationale": "Руководитель не должен писать решение.", "revision": "0"},
+    )
+    assert denied.status_code == 403
+
+
+@pytest.mark.django_db
+def test_snapshot_requires_auth_and_org(users):
+    client = Client()
+    login(client, "specialist")
+    job = _run_fixture(client, "edu_01_confirmed", "edu_center")
+    anon = Client()
+    redirect = anon.get(f"/audits/{job.public_id}/snapshots/snap_01/")
+    assert redirect.status_code in {302, 404}
+    snap = client.get(f"/audits/{job.public_id}/snapshots/snap_01/")
+    assert snap.status_code == 200
+    assert snap["Content-Disposition"].startswith("attachment")
+    assert snap["X-Content-Type-Options"] == "nosniff"
+    assert snap["X-Snapshot-SHA256"]
+    other = Client()
+    login(other, "stranger")
+    assert other.get(f"/api/v1/audits/{job.public_id}").status_code == 404
+    assert other.get(f"/api/v1/audits/{job.public_id}/snapshots/snap_01/download").status_code == 404
+
+
+@pytest.mark.django_db
+def test_expired_snapshot_is_hidden(users):
+    client = Client()
+    login(client, "specialist")
+    job = _run_fixture(client, "edu_01_confirmed", "edu_center")
+    snap = Snapshot.objects.get(job=job, snapshot_id="snap_01")
+    snap.expires_at = timezone.now() - timedelta(days=1)
+    snap.save(update_fields=["expires_at"])
+    assert client.get(f"/audits/{job.public_id}/snapshots/snap_01/").status_code == 404
+
+
+@pytest.mark.django_db
+def test_cancel_queued_job(users):
+    client = Client()
+    login(client, "specialist")
+    client.post("/audits/start/", {"mode": "fixture", "profile_id": "edu_center", "fixture_id": "edu_01_confirmed"})
+    job = AuditJob.objects.get()
+    assert job.status == "queued"
+    resp = client.post(f"/audits/{job.public_id}/cancel/")
+    assert resp.status_code == 302
+    job.refresh_from_db()
+    assert job.status == "canceled"
+    process_one()
+    job.refresh_from_db()
+    assert job.status == "canceled"
+
+
+@pytest.mark.django_db
+def test_xss_quote_is_escaped_in_ui(users):
+    client = Client()
+    login(client, "specialist")
+    job = _run_fixture(client, "edu_01_confirmed", "edu_center")
+    row = job.criteria.get(criterion_id="EDU_PRICE")
+    payload = dict(row.payload)
+    observations = list(payload["auto_assessment"]["supporting_observations"])
+    observations[0] = dict(observations[0], quote='<script>alert(1)</script>')
+    payload["auto_assessment"]["supporting_observations"] = observations
+    row.payload = payload
+    row.save(update_fields=["payload"])
+    page = client.get(f"/audits/{job.public_id}/criteria/EDU_PRICE/").content.decode()
+    assert "<script>alert(1)</script>" not in page
+    assert "&lt;script&gt;alert(1)&lt;/script&gt;" in page

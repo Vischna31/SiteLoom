@@ -2,9 +2,29 @@
 
 from __future__ import annotations
 
+import base64
+import hashlib
 import html
 import json
 from typing import Any
+
+EXPORT_CSS = """
+    body { font-family: "Liberation Sans", "DejaVu Sans", sans-serif; margin: 2rem; color: #1b1b1b; }
+    table { border-collapse: collapse; width: 100%; }
+    th, td { border: 1px solid #ccc; padding: 0.4rem 0.6rem; text-align: left; vertical-align: top; }
+    blockquote { background: #f6f3ee; padding: 0.6rem 0.8rem; }
+    .meta { color: #555; font-size: 0.9rem; }
+    .disclaimer { background: #eef4ea; padding: 0.8rem; }
+"""
+
+
+def export_style_csp() -> str:
+    digest = base64.b64encode(hashlib.sha256(EXPORT_CSS.encode("utf-8")).digest()).decode("ascii")
+    return (
+        "default-src 'self'; script-src 'self'; "
+        f"style-src 'self' 'sha256-{digest}'; "
+        "object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
+    )
 
 from audit_core.contracts import EvaluationOutput
 from audit_core.statuses import STATUS_LABELS
@@ -132,14 +152,7 @@ def export_html(report: dict[str, Any]) -> str:
 <head>
   <meta charset="utf-8">
   <title>{_esc(report['title'])}</title>
-  <style>
-    body {{ font-family: "Liberation Sans", "DejaVu Sans", sans-serif; margin: 2rem; color: #1b1b1b; }}
-    table {{ border-collapse: collapse; width: 100%; }}
-    th, td {{ border: 1px solid #ccc; padding: 0.4rem 0.6rem; text-align: left; vertical-align: top; }}
-    blockquote {{ background: #f6f3ee; padding: 0.6rem 0.8rem; }}
-    .meta {{ color: #555; font-size: 0.9rem; }}
-    .disclaimer {{ background: #eef4ea; padding: 0.8rem; }}
-  </style>
+  <style>{EXPORT_CSS}</style>
 </head>
 <body>
   <h1>{_esc(report['title'])}</h1>

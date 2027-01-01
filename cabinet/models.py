@@ -77,6 +77,8 @@ class Snapshot(models.Model):
     storage_path = models.CharField(max_length=400)
     fetched_at = models.CharField(max_length=40)
     parsed = models.JSONField(default=dict)
+    created_at = models.DateTimeField(auto_now_add=True)
+    expires_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         unique_together = [("job", "snapshot_id")]

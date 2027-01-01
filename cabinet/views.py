@@ -225,6 +225,9 @@ def export_report(request, public_id):
         return response
     response = HttpResponse(export_html(report), content_type="text/html; charset=utf-8")
     response["Content-Disposition"] = f'inline; filename="{job.public_id}.html"'
+    from reports.export import export_style_csp
+
+    response["Content-Security-Policy"] = export_style_csp()
     return response
 
 
@@ -232,12 +235,17 @@ def export_report(request, public_id):
 def download_snapshot(request, public_id, snapshot_id):
     job = _job(request, public_id)
     snap = get_object_or_404(Snapshot, job=job, snapshot_id=snapshot_id)
-    path = Path(snap.storage_path)
-    if not path.exists():
+    from cabinet.storage import read_snapshot_bytes, snapshot_is_expired
+
+    if snapshot_is_expired(snap):
         raise Http404()
-    data = path.read_bytes()
+    try:
+        data = read_snapshot_bytes(snap)
+    except (OSError, ValueError) as exc:
+        raise Http404() from exc
     response = HttpResponse(data, content_type="application/octet-stream")
     response["Content-Disposition"] = f'attachment; filename="{snap.snapshot_id}"'
     response["X-Content-Type-Options"] = "nosniff"
     response["Content-Security-Policy"] = "sandbox"
+    response["X-Snapshot-SHA256"] = snap.sha256
     return response

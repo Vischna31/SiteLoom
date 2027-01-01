@@ -190,13 +190,19 @@ def download_snapshot(request, audit_id: str, snapshot_id: str):
         snap = Snapshot.objects.get(job=job, snapshot_id=snapshot_id)
     except Snapshot.DoesNotExist as exc:
         raise HttpError(404, "Не найдено") from exc
-    from pathlib import Path
+    from cabinet.storage import read_snapshot_bytes, snapshot_is_expired
 
-    data = Path(snap.storage_path).read_bytes()
+    if snapshot_is_expired(snap):
+        raise HttpError(404, "Не найдено")
+    try:
+        data = read_snapshot_bytes(snap)
+    except (OSError, ValueError) as exc:
+        raise HttpError(404, "Не найдено") from exc
     response = HttpResponse(data, content_type="application/octet-stream")
     response["Content-Disposition"] = f'attachment; filename="{snap.snapshot_id}"'
     response["X-Content-Type-Options"] = "nosniff"
     response["Content-Security-Policy"] = "sandbox"
+    response["X-Snapshot-SHA256"] = snap.sha256
     return response
 
 
@@ -245,5 +251,9 @@ def export_audit(request, audit_id: str, format: str = "json"):
     job = _job(request, audit_id)
     report = job.report or refresh_report(job)
     if format == "html":
-        return HttpResponse(export_html(report), content_type="text/html; charset=utf-8")
+        from reports.export import export_style_csp
+
+        response = HttpResponse(export_html(report), content_type="text/html; charset=utf-8")
+        response["Content-Security-Policy"] = export_style_csp()
+        return response
     return HttpResponse(export_json(report), content_type="application/json; charset=utf-8")
