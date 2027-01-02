@@ -24,11 +24,10 @@ def hash_token(token: str) -> str:
 def issue_invite(user: User, created_by: User | None = None) -> str:
     token = secrets.token_urlsafe(32)
     now = timezone.now()
-    Invite.objects.filter(user=user, used_at__isnull=True).update(used_at=now, delivery_token="")
+    Invite.objects.filter(user=user, used_at__isnull=True).update(used_at=now)
     Invite.objects.create(
         user=user,
         token_hash=hash_token(token),
-        delivery_token=token,
         created_by=created_by,
         expires_at=now + INVITE_TTL,
     )
@@ -63,8 +62,7 @@ def accept_invite(token: str, password: str, password_confirm: str) -> User:
         user.set_password(password)
         user.save(update_fields=["password"])
         invite.used_at = timezone.now()
-        invite.delivery_token = ""
-        invite.save(update_fields=["used_at", "delivery_token"])
+        invite.save(update_fields=["used_at"])
         return user
 
 

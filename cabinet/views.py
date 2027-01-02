@@ -2,7 +2,6 @@ from pathlib import Path
 
 from django.conf import settings
 from django.contrib.auth import authenticate, login, logout
-from django.contrib.auth.models import User
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import ValidationError
 from django.http import Http404, HttpResponse, HttpResponseForbidden
@@ -54,24 +53,6 @@ def login_view(request):
             note_login_failure(request, username)
             error = "Неверное имя или пароль."
     return render(request, "cabinet/login.html", {"error": error}, status=status)
-
-
-def invite_setup_view(request):
-    from cabinet.invites import active_invite
-    from cabinet.team import TEAM_ACCOUNTS, invite_url
-
-    rows = []
-    for username, role in TEAM_ACCOUNTS:
-        user = User.objects.filter(username=username).first()
-        if user is None or user.has_usable_password():
-            continue
-        invite = active_invite(user)
-        if invite is None or not invite.delivery_token:
-            continue
-        rows.append({"username": username, "role": role_label(role), "url": invite_url(invite.delivery_token)})
-    if not rows:
-        raise Http404()
-    return render(request, "cabinet/invite_setup.html", {"rows": rows})
 
 
 def invite_view(request, token):

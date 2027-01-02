@@ -150,21 +150,26 @@ def test_self_registration_stays_in_personal_org(team):
 
 
 @pytest.mark.django_db
-def test_invite_setup_lists_unused_links_until_password_is_set(team):
-    issue_missing_invites()
+@pytest.mark.django_db
+def test_api_decision_rejects_short_rationale(team):
     client = Client()
-    page = client.get("/invite/setup/")
-    assert page.status_code == 200
-    body = page.content.decode()
-    assert "nikita" in body
-    assert "expert1" in body
-    assert "/invite/" in body
-    user = User.objects.get(username="nikita")
-    user.set_password("River-stone-42")
-    user.save()
-    Invite.objects.filter(user=user, used_at__isnull=True).update(used_at=timezone.now(), delivery_token="")
-    again = client.get("/invite/setup/")
-    assert "nikita" not in again.content.decode()
+    client.force_login(User.objects.get(username="expert1"))
+    job = AuditJob.objects.filter(organization=team, fixture_id="edu_02_contradicted").first()
+    response = client.put(
+        f"/api/v1/audits/{job.public_id}/criteria/EDU_PRICE/decision",
+        data='{"status": "confirmed", "rationale": "коротко"}',
+        content_type="application/json",
+    )
+    assert response.status_code == 400
+
+
+def test_invite_setup_page_is_absent(team):
+    issue_missing_invites()
+    response = Client().get("/invite/setup/")
+    assert response.status_code in {400, 404}
+    body = response.content.decode()
+    assert "nikita" not in body
+    assert "https://siteloom.apps.grok.bot/invite/" not in body
 
 
 @pytest.mark.django_db

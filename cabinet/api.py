@@ -226,6 +226,11 @@ def put_decision(request, audit_id: str, criterion_id: str, payload: DecisionIn)
     job = _job(request, audit_id)
     if not CriterionResult.objects.filter(job=job, criterion_id=criterion_id).exists():
         raise HttpError(404, "Не найдено")
+    from audit_core.statuses import STATUSES
+
+    rationale = (payload.rationale or "").strip()
+    if payload.status not in STATUSES or len(rationale) < 8:
+        raise HttpError(400, "Некорректное решение")
     current = ManualDecision.objects.filter(job=job, criterion_id=criterion_id).first()
     match = request.headers.get("If-Match")
     if current and match and match != f'"rev-{current.revision}"':
@@ -234,7 +239,7 @@ def put_decision(request, audit_id: str, criterion_id: str, payload: DecisionIn)
 
     if current:
         current.status = payload.status
-        current.rationale = payload.rationale
+        current.rationale = rationale
         current.author = request.user
         current.revision += 1
         current.save()
@@ -243,7 +248,7 @@ def put_decision(request, audit_id: str, criterion_id: str, payload: DecisionIn)
             job=job,
             criterion_id=criterion_id,
             status=payload.status,
-            rationale=payload.rationale,
+            rationale=rationale,
             author=request.user,
             revision=1,
         )
