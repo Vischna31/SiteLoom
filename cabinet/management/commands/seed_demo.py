@@ -15,7 +15,9 @@ class Command(BaseCommand):
             ("admin", "siteloom-demo", "admin"),
         ]
         for username, password, role in users:
-            user, created = User.objects.get_or_create(username=username, defaults={"is_staff": role == "admin"})
+            user, created = User.objects.get_or_create(username=username, defaults={"is_staff": False, "is_superuser": False})
+            user.is_staff = False
+            user.is_superuser = False
             user.set_password(password)
             user.save()
             Membership.objects.update_or_create(user=user, defaults={"organization": org, "role": role})

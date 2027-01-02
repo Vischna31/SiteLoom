@@ -41,6 +41,7 @@ def login_view(request):
     return render(request, "cabinet/login.html", {"error": error})
 
 
+@require_http_methods(["POST"])
 def logout_view(request):
     logout(request)
     return redirect("login")
