@@ -182,8 +182,30 @@ def test_demo_allowed_hosts_are_explicit():
         check=True,
     )
     hosts = proc.stdout.strip().split(",")
-    assert hosts == ["siteloom.apps.grok.bot", "127.0.0.1", "localhost", "testserver"]
+    assert hosts == [
+        "siteloom.apps.grok.bot",
+        ".vercel.app",
+        "127.0.0.1",
+        "localhost",
+        "testserver",
+    ]
     assert "*" not in hosts
+
+
+def test_demo_accepts_provider_host_and_rejects_unknown(settings):
+    settings.ALLOWED_HOSTS = [
+        "siteloom.apps.grok.bot",
+        ".vercel.app",
+        "127.0.0.1",
+        "localhost",
+        "testserver",
+    ]
+    client = Client()
+    accepted = client.get("/", HTTP_HOST="siteloom-demo.vercel.app")
+    assert accepted.status_code == 302
+    assert accepted["Location"].startswith("/login/")
+    rejected = client.get("/", HTTP_HOST="evil.example")
+    assert rejected.status_code == 400
 
 
 @pytest.mark.django_db
