@@ -1,0 +1,13 @@
+{% extends "cabinet/base.html" %}
+{% block title %}Ссылки для команды · SiteLoom{% endblock %}
+{% block content %}
+<section class="card">
+  <h1>Ссылки для установки пароля</h1>
+  <p>Каждая ссылка одноразовая и действует 7 дней. После установки пароля ссылка пропадает с этой страницы.</p>
+  <ul>
+    {% for row in rows %}
+      <li>{{ row.username }} · {{ row.role }} · <a href="{{ row.url }}">{{ row.url }}</a></li>
+    {% endfor %}
+  </ul>
+</section>
+{% endblock %}

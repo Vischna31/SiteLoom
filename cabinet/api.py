@@ -5,6 +5,7 @@ from django.http import HttpResponse
 
 from audit_core.profile_loader import discover_profiles
 from cabinet.models import AuditJob, CriterionResult, IdempotencyRecord, ManualDecision, Snapshot
+from cabinet.roles import can_decide, can_run
 from cabinet.services import body_hash, decisions_map, new_public_id, refresh_report
 from crawler.url_policy import UrlPolicyError, normalize_public_url
 from reports.export import export_html, export_json
@@ -66,7 +67,7 @@ def list_profiles(request, active: bool = True):
 @api.post("/audits")
 def create_audit(request, payload: AuditIn):
     membership = _org(request)
-    if membership.role == "manager":
+    if not can_run(membership.role):
         raise HttpError(403, "Недостаточно прав")
     key = request.headers.get("Idempotency-Key")
     if not key:
@@ -158,7 +159,7 @@ def get_audit(request, audit_id: str):
 @api.post("/audits/{audit_id}/cancel")
 def cancel_audit(request, audit_id: str):
     membership = _org(request)
-    if membership.role == "manager":
+    if not can_run(membership.role):
         raise HttpError(403, "Недостаточно прав")
     job = _job(request, audit_id)
     if job.status in {"queued", "running"}:
@@ -220,7 +221,7 @@ def download_snapshot(request, audit_id: str, snapshot_id: str):
 @api.put("/audits/{audit_id}/criteria/{criterion_id}/decision")
 def put_decision(request, audit_id: str, criterion_id: str, payload: DecisionIn):
     membership = _org(request)
-    if membership.role not in {"specialist", "admin"}:
+    if not can_decide(membership.role):
         raise HttpError(403, "Недостаточно прав")
     job = _job(request, audit_id)
     if not CriterionResult.objects.filter(job=job, criterion_id=criterion_id).exists():

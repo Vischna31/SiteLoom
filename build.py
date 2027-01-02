@@ -17,6 +17,7 @@ def main():
     call_command("collectstatic", interactive=False, verbosity=0)
     call_command("seed_demo")
     call_command("seed_demo_audits")
+    call_command("seed_team")
 
 
 if __name__ == "__main__":

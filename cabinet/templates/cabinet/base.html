@@ -15,6 +15,9 @@
     {% if user.is_authenticated %}
       <nav>
         <a href="{% url 'home' %}">Проверки</a>
+        {% if user.membership.role == "lead_expert" or user.membership.role == "admin" %}
+          <a href="{% url 'team' %}">Команда</a>
+        {% endif %}
         <form method="post" action="{% url 'logout' %}" class="logout">
           {% csrf_token %}
           <button type="submit">Выход</button>

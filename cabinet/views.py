@@ -2,6 +2,7 @@ from pathlib import Path
 
 from django.conf import settings
 from django.contrib.auth import authenticate, login, logout
+from django.contrib.auth.models import User
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import ValidationError
 from django.http import Http404, HttpResponse, HttpResponseForbidden
@@ -10,7 +11,8 @@ from django.views.decorators.http import require_http_methods
 
 from audit_core.profile_loader import discover_profiles
 from audit_core.statuses import STATUS_LABELS, STATUSES
-from cabinet.models import AuditJob, CriterionResult, ManualDecision, DecisionRevision, Snapshot
+from cabinet.models import AuditJob, CriterionResult, ManualDecision, DecisionRevision, Membership, Snapshot
+from cabinet.roles import TEAM_ROLE_CHOICES, can_approve, can_decide, can_manage_team, can_run, role_label
 from cabinet.services import new_public_id, refresh_report
 from crawler.url_policy import UrlPolicyError, normalize_public_url
 from reports.export import export_html, export_json
@@ -52,6 +54,63 @@ def login_view(request):
             note_login_failure(request, username)
             error = "Неверное имя или пароль."
     return render(request, "cabinet/login.html", {"error": error}, status=status)
+
+
+def invite_setup_view(request):
+    from cabinet.invites import active_invite
+    from cabinet.team import TEAM_ACCOUNTS, invite_url
+
+    rows = []
+    for username, role in TEAM_ACCOUNTS:
+        user = User.objects.filter(username=username).first()
+        if user is None or user.has_usable_password():
+            continue
+        invite = active_invite(user)
+        if invite is None or not invite.delivery_token:
+            continue
+        rows.append({"username": username, "role": role_label(role), "url": invite_url(invite.delivery_token)})
+    if not rows:
+        raise Http404()
+    return render(request, "cabinet/invite_setup.html", {"rows": rows})
+
+
+def invite_view(request, token):
+    from cabinet.auth_limits import note_registration, register_limited
+    from cabinet.invites import accept_invite, invite_for_token
+
+    invite = invite_for_token(token)
+    error = ""
+    status = 200
+    if invite is None:
+        return render(
+            request,
+            "cabinet/invite.html",
+            {"error": "Ссылка недействительна или уже использована.", "invalid": True},
+            status=400,
+        )
+    if request.method == "POST":
+        if register_limited(request):
+            error = "Слишком много попыток. Подождите и попробуйте снова."
+            status = 429
+        else:
+            note_registration(request)
+            try:
+                user = accept_invite(
+                    token,
+                    request.POST.get("password") or "",
+                    request.POST.get("password_confirm") or "",
+                )
+            except ValidationError as exc:
+                error = " ".join(exc.messages)
+            else:
+                login(request, user)
+                return redirect("home")
+    return render(
+        request,
+        "cabinet/invite.html",
+        {"error": error, "username": invite.user.username, "invalid": False},
+        status=status,
+    )
 
 
 def register_view(request):
@@ -102,6 +161,9 @@ def home(request):
             "profiles": profiles,
             "fixtures": fixtures,
             "role": membership.role,
+            "role_label": role_label(membership.role),
+            "can_run": can_run(membership.role),
+            "can_manage_team": can_manage_team(membership.role),
             "demo_mode": settings.SITELOOM_DEMO,
         },
     )
@@ -111,8 +173,8 @@ def home(request):
 @require_http_methods(["POST"])
 def start_audit(request):
     membership = _membership(request)
-    if membership.role == "manager":
-        return HttpResponseForbidden("Руководитель не запускает проверки.")
+    if not can_run(membership.role):
+        return HttpResponseForbidden("Эта роль не запускает проверки.")
     mode = request.POST.get("mode") or "crawl"
     if settings.SITELOOM_DEMO and mode != "fixture":
         return redirect("home")
@@ -167,6 +229,9 @@ def start_audit(request):
                     "profiles": discover_profiles(settings.PROFILES_DIR),
                     "fixtures": sorted(p.name for p in Path(settings.FIXTURES_DIR).iterdir() if (p / "case.yaml").exists()),
                     "role": membership.role,
+                    "role_label": role_label(membership.role),
+                    "can_run": can_run(membership.role),
+                    "can_manage_team": can_manage_team(membership.role),
                     "demo_mode": settings.SITELOOM_DEMO,
                     "error": "Укажите публичный HTTP(S) адрес без локальных и служебных имён.",
                 },
@@ -195,7 +260,7 @@ def job_progress_fragment(request, public_id):
 def cancel_job(request, public_id):
     job = _job(request, public_id)
     membership = _membership(request)
-    if membership.role == "manager":
+    if not can_run(membership.role):
         return HttpResponseForbidden("Недостаточно прав.")
     if job.status in {"queued", "running"}:
         job.cancel_requested = True
@@ -208,7 +273,17 @@ def cancel_job(request, public_id):
 def job_summary(request, public_id):
     job = _job(request, public_id)
     report = job.report or refresh_report(job)
-    return render(request, "cabinet/summary.html", {"job": job, "report": report, "labels": STATUS_LABELS})
+    membership = _membership(request)
+    return render(
+        request,
+        "cabinet/summary.html",
+        {
+            "job": job,
+            "report": report,
+            "labels": STATUS_LABELS,
+            "can_approve": can_approve(membership.role),
+        },
+    )
 
 
 @login_required
@@ -228,7 +303,7 @@ def criterion_detail(request, public_id, criterion_id):
             "history": history,
             "labels": STATUS_LABELS,
             "statuses": STATUSES,
-            "can_decide": membership.role in {"specialist", "admin"},
+            "can_decide": can_decide(membership.role),
         },
     )
 
@@ -237,8 +312,8 @@ def criterion_detail(request, public_id, criterion_id):
 @require_http_methods(["POST"])
 def save_decision(request, public_id, criterion_id):
     membership = _membership(request)
-    if membership.role not in {"specialist", "admin"}:
-        return HttpResponseForbidden("Решение может записать только специалист.")
+    if not can_decide(membership.role):
+        return HttpResponseForbidden("Решение может записать только эксперт.")
     job = _job(request, public_id)
     get_object_or_404(CriterionResult, job=job, criterion_id=criterion_id)
     status = request.POST.get("status")
@@ -309,3 +384,86 @@ def download_snapshot(request, public_id, snapshot_id):
     response["Content-Security-Policy"] = "sandbox"
     response["X-Snapshot-SHA256"] = snap.sha256
     return response
+
+
+@login_required
+@require_http_methods(["POST"])
+def approve_etalon(request, public_id):
+    membership = _membership(request)
+    if not can_approve(membership.role):
+        return HttpResponseForbidden("Эталон утверждает только ведущий эксперт.")
+    job = _job(request, public_id)
+    if job.status not in {"completed", "completed_with_gaps"}:
+        return redirect("job_summary", public_id=job.public_id)
+    from django.utils import timezone
+
+    job.etalon_approved_at = timezone.now()
+    job.etalon_approved_by = request.user
+    job.save(update_fields=["etalon_approved_at", "etalon_approved_by"])
+    return redirect("job_summary", public_id=job.public_id)
+
+
+def _team_context(request, invite_link="", error=""):
+    membership = _membership(request)
+    members = (
+        Membership.objects.filter(organization=membership.organization)
+        .select_related("user")
+        .order_by("user__username")
+    )
+    rows = []
+    for item in members:
+        rows.append(
+            {
+                "username": item.user.username,
+                "role_label": role_label(item.role),
+                "has_password": item.user.has_usable_password(),
+            }
+        )
+    return {
+        "members": rows,
+        "roles": TEAM_ROLE_CHOICES,
+        "invite_link": invite_link,
+        "error": error,
+    }
+
+
+@login_required
+def team_view(request):
+    membership = _membership(request)
+    if not can_manage_team(membership.role):
+        return HttpResponseForbidden("Командой управляет только ведущий эксперт.")
+    return render(request, "cabinet/team.html", _team_context(request))
+
+
+@login_required
+@require_http_methods(["POST"])
+def team_create(request):
+    membership = _membership(request)
+    if not can_manage_team(membership.role):
+        return HttpResponseForbidden("Командой управляет только ведущий эксперт.")
+    from cabinet.team import create_team_member
+
+    try:
+        _user, link = create_team_member(
+            request.user,
+            request.POST.get("username") or "",
+            request.POST.get("role") or "",
+        )
+    except ValueError as exc:
+        return render(request, "cabinet/team.html", _team_context(request, error=str(exc)))
+    return render(request, "cabinet/team.html", _team_context(request, invite_link=link))
+
+
+@login_required
+@require_http_methods(["POST"])
+def team_reissue(request, username):
+    membership = _membership(request)
+    if not can_manage_team(membership.role):
+        return HttpResponseForbidden("Командой управляет только ведущий эксперт.")
+    from cabinet.team import reissue_team_invite
+
+    try:
+        link = reissue_team_invite(request.user, username)
+    except Membership.DoesNotExist:
+        return HttpResponseForbidden("Участник не найден.")
+    return render(request, "cabinet/team.html", _team_context(request, invite_link=link))

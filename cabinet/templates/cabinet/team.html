@@ -1,0 +1,48 @@
+{% extends "cabinet/base.html" %}
+{% block title %}Команда · SiteLoom{% endblock %}
+{% block content %}
+<section class="card">
+  <h1>Команда</h1>
+  <p>Ведущий эксперт добавляет участников и выпускает новую ссылку для установки пароля. Ссылка показывается один раз.</p>
+  {% if error %}<p class="error">{{ error }}</p>{% endif %}
+  {% if invite_link %}
+    <p>Новая ссылка, передайте её участнику:</p>
+    <p><a href="{{ invite_link }}">{{ invite_link }}</a></p>
+  {% endif %}
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Имя</th><th>Роль</th><th>Пароль</th><th></th></tr></thead>
+      <tbody>
+      {% for member in members %}
+        <tr>
+          <td>{{ member.username }}</td>
+          <td>{{ member.role_label }}</td>
+          <td>{% if member.has_password %}Задан{% else %}Ещё не задан{% endif %}</td>
+          <td>
+            <form method="post" action="{% url 'team_reissue' member.username %}">
+              {% csrf_token %}
+              <button type="submit">Новая ссылка</button>
+            </form>
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+<section class="card">
+  <h2>Добавить участника</h2>
+  <form method="post" action="{% url 'team_create' %}">
+    {% csrf_token %}
+    <label>Имя <input name="username" required minlength="3" maxlength="32"></label>
+    <label>Роль
+      <select name="role">
+        {% for value, label in roles %}
+          <option value="{{ value }}">{{ label }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <button type="submit">Создать и выпустить ссылку</button>
+  </form>
+</section>
+{% endblock %}

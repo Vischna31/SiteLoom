@@ -15,6 +15,9 @@ class Membership(models.Model):
         ("specialist", "Специалист"),
         ("manager", "Руководитель"),
         ("admin", "Администратор"),
+        ("lead_expert", "Ведущий эксперт"),
+        ("expert", "Эксперт"),
+        ("customer", "Заказчик"),
     ]
     user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="membership")
     organization = models.ForeignKey(Organization, on_delete=models.CASCADE, related_name="members")
@@ -56,6 +59,14 @@ class AuditJob(models.Model):
     evaluation = models.JSONField(default=dict)
     report = models.JSONField(default=dict)
     previous = models.ForeignKey("self", null=True, blank=True, on_delete=models.SET_NULL)
+    etalon_approved_at = models.DateTimeField(null=True, blank=True)
+    etalon_approved_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="approved_etalons",
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     started_at = models.DateTimeField(null=True, blank=True)
     finished_at = models.DateTimeField(null=True, blank=True)
@@ -115,6 +126,22 @@ class DecisionRevision(models.Model):
     author = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True)
     revision = models.PositiveIntegerField()
     decided_at = models.DateTimeField(auto_now_add=True)
+
+
+class Invite(models.Model):
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="invites")
+    token_hash = models.CharField(max_length=64, unique=True)
+    delivery_token = models.CharField(max_length=128, blank=True)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="created_invites",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    expires_at = models.DateTimeField()
+    used_at = models.DateTimeField(null=True, blank=True)
 
 
 class IdempotencyRecord(models.Model):
