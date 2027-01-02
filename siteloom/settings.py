@@ -11,12 +11,12 @@ if not _secret:
     _secret = secrets.token_urlsafe(48)
 SECRET_KEY = _secret
 ALLOWED_HOSTS = [h for h in os.environ.get("DJANGO_ALLOWED_HOSTS", "127.0.0.1,localhost,testserver").split(",") if h]
-if os.environ.get("SITELOOM_DEMO", "0") == "1":
-    ALLOWED_HOSTS = ["*"]
 CSRF_TRUSTED_ORIGINS = [x for x in os.environ.get("CSRF_TRUSTED_ORIGINS", "").split(",") if x]
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 USE_X_FORWARDED_HOST = True
-SITELOOM_DEMO = os.environ.get("SITELOOM_DEMO", "0") == "1"
+SITELOOM_DEMO = os.environ.get("SITELOOM_DEMO", "0") == "1" or bool(os.environ.get("CURSOR_APP_ID"))
+if SITELOOM_DEMO:
+    ALLOWED_HOSTS = ["*"]
 
 INSTALLED_APPS = [
     "django.contrib.admin",
