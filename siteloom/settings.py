@@ -6,12 +6,9 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 DEBUG = os.environ.get("DJANGO_DEBUG", "1") == "1"
 _secret = os.environ.get("DJANGO_SECRET_KEY", "").strip()
 if not _secret:
-    if DEBUG:
-        _secret = "siteloom-dev-only-not-for-production"
-    else:
-        import secrets
+    import secrets
 
-        _secret = secrets.token_urlsafe(48)
+    _secret = secrets.token_urlsafe(48)
 SECRET_KEY = _secret
 ALLOWED_HOSTS = [h for h in os.environ.get("DJANGO_ALLOWED_HOSTS", "127.0.0.1,localhost,testserver").split(",") if h]
 if os.environ.get("SITELOOM_DEMO", "0") == "1":
