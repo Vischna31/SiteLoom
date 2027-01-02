@@ -1,0 +1,19 @@
+id: shop_06_incomplete_scan
+profile_id: ecommerce
+profile_version: 1.0.0
+crawl_meta:
+  target_domain: severny-dom.example
+  plan_closed: true
+  pages_fetched: 2
+  pages_failed: 0
+  pages_skipped_robots: 0
+  limits_hit: []
+documents:
+- file: index.html
+  url: https://severny-dom.example/
+  format: HTML
+- file: offer-scan.pdf
+  url: https://severny-dom.example/offer-scan.pdf
+  format: PDF
+expected:
+  SHOP_RETURN_POLICY: incomplete_coverage

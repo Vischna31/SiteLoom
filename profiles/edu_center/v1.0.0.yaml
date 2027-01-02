@@ -1,0 +1,145 @@
+schema_version: "1.0"
+profile_id: edu_center
+profile_version: "1.0.0"
+title: Образовательный центр (демо)
+description: Вымышленный профиль для учебного центра «Вектор Знаний». Проверяет программу, срок и стоимость.
+includes:
+  - shared/common_contacts.yaml
+crawl_hints:
+  topics:
+    PROGRAMS:
+      url_or_anchor_regex: "program|kurs|obuchen|программ|курс|обучен|price|цен|стоим"
+      criteria: [EDU_PROGRAM, EDU_DURATION, EDU_PRICE]
+    CONTACTS:
+      url_or_anchor_regex: "contact|about|контакт|о нас|реквизит"
+      criteria: [COMMON_ORG_CONTACTS]
+  excluded_path_regex: "(?i)/login|/admin|/lk/|/cart|/checkout"
+criteria:
+  - criterion_id: EDU_PROGRAM
+    title: Наличие образовательной программы
+    statement: На сайте названа хотя бы одна образовательная программа или курс.
+    category: specific
+    applicability:
+      mode: always
+      basis_text: Применимо к сайту образовательного центра
+    allowed_sources: [HTML, PDF, XLSX, CSV]
+    required_fields: [service]
+    extractors:
+      - id: program_quote
+        op: text_regex
+        pattern: '(?:Курс|Программа)\s*[«"](?P<service>[^»"]{2,80})[»"]'
+      - id: program_table
+        op: table_columns_match
+        columns:
+          service: [программа, курс, наименование, название программы]
+          duration: [срок, продолжительность, длительность]
+          price: [стоимость, цена]
+      - id: program_heading
+        op: keyword_proximity
+        group_a: [программа, курс]
+        group_b: [обучение, учебн, образоват]
+        max_chars: 160
+    conflict_policy:
+      same_object_keys: [service]
+      compare_field: service
+    sufficiency:
+      mode: any
+      min_verified_observations: 1
+      require_coherence_in_single_doc: false
+      parts: [service]
+    next_action_hint: Откройте карточку программы и сверьте название с учебным планом.
+  - criterion_id: EDU_DURATION
+    title: Продолжительность курса
+    statement: Для представленной программы указана продолжительность обучения.
+    category: specific
+    applicability:
+      mode: conditional
+      condition:
+        criterion_confirmed: EDU_PROGRAM
+      basis_text: Применимо при наличии образовательной программы на сайте
+    allowed_sources: [HTML, PDF, XLSX, CSV]
+    required_fields: [duration]
+    extractors:
+      - id: duration_text
+        op: text_regex
+        pattern: '(?P<duration>\d+\s*(?:месяц(?:а|ев)?|недел[яиь]|дн(?:я|ей)|час(?:а|ов)?|ак\.?\s*ч(?:ас(?:а|ов)?)?))'
+        value_types:
+          duration: duration
+          unit_or_period: duration
+      - id: duration_table
+        op: table_columns_match
+        columns:
+          service: [программа, курс, наименование]
+          duration: [срок, продолжительность, длительность]
+        value_types:
+          duration: duration
+      - id: duration_heading
+        op: keyword_proximity
+        group_a: [срок, продолжительность, длительность]
+        group_b: [курс, программа, обучение]
+        max_chars: 160
+    conflict_policy:
+      same_object_keys: [service]
+      compare_field: duration
+      different_period_is_compatible: true
+    sufficiency:
+      mode: any
+      min_verified_observations: 1
+      require_coherence_in_single_doc: false
+      parts: [duration]
+    next_action_hint: Сверьте срок в карточке курса с учебным планом или приказом.
+  - criterion_id: EDU_PRICE
+    title: Стоимость обучения по программе
+    statement: На сайте указана стоимость обучения в рублях с привязкой к конкретной программе и периоду или формату.
+    category: specific
+    applicability:
+      mode: conditional
+      condition:
+        criterion_confirmed: EDU_PROGRAM
+      not_applicable_if:
+        keywords_any:
+          - все программы бесплатн
+          - обучение бесплатное
+          - программы финансируются из бюджета
+      basis_text: Применимо при наличии платных образовательных программ на сайте
+    allowed_sources: [HTML, PDF, XLSX, CSV]
+    required_fields: [service, price_value, unit_or_period]
+    extractors:
+      - id: price_table
+        op: table_columns_match
+        columns:
+          service: [программа, курс, наименование]
+          duration: [срок, продолжительность, длительность, период]
+          price_value: [стоимость, цена]
+        value_types:
+          price_value: money_rub
+          duration: duration
+          unit_or_period: duration
+      - id: price_text
+        op: text_regex
+        pattern: 'Курс\s*[«"](?P<service>[^»"]{2,80})[»"].{0,80}?(?P<duration>\d+\s*(?:месяц(?:а|ев)?|недел[яиь]|ак\.?\s*ч)).{0,40}?(?P<price_raw>(?:\d{1,3}(?:\s\d{3})+|\d{2,})\s*(?:₽|руб))'
+        value_types:
+          price_value: money_rub
+          duration: duration
+          unit_or_period: duration
+      - id: price_month
+        op: text_regex
+        pattern: '(?P<price_raw>(?:\d{1,3}(?:\s\d{3})+|\d+)\s*(?:₽|руб)).{0,20}(?P<unit_or_period>в месяц|за весь курс|за курс)'
+        value_types:
+          price_value: money_rub
+      - id: price_heading
+        op: keyword_proximity
+        group_a: [стоимость, цена, руб]
+        group_b: [курс, программа, обучение]
+        max_chars: 160
+    conflict_policy:
+      same_object_keys: [service, unit_or_period]
+      rule: different_values_same_context_is_contradiction
+      different_period_is_compatible: true
+      compare_field: price_value
+    sufficiency:
+      mode: all
+      min_verified_observations: 1
+      require_coherence_in_single_doc: false
+      parts: [service, price_value, unit_or_period]
+    next_action_hint: Сверьте цену программы в договоре или прайсе с карточкой курса на сайте.

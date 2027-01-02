@@ -1,0 +1,17 @@
+id: housing_01_confirmed
+profile_id: housing_demo
+profile_version: "1.0.0"
+crawl_meta:
+  target_domain: uk-demo.example
+  plan_closed: true
+  pages_fetched: 1
+  pages_failed: 0
+  pages_skipped_robots: 0
+  limits_hit: []
+documents:
+  - file: index.html
+    url: https://uk-demo.example/
+    format: HTML
+expected:
+  COMMON_ORG_CONTACTS: confirmed
+  HOUSING_OFFICE_HOURS: confirmed

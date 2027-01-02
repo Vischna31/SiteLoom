@@ -1,0 +1,17 @@
+id: shop_03_insufficient
+profile_id: ecommerce
+profile_version: 1.0.0
+crawl_meta:
+  target_domain: severny-dom.example
+  plan_closed: true
+  pages_fetched: 1
+  pages_failed: 0
+  pages_skipped_robots: 0
+  limits_hit: []
+documents:
+- file: index.html
+  url: https://severny-dom.example/
+  format: HTML
+expected:
+  SHOP_DELIVERY_COST: insufficient
+  SHOP_RETURN_POLICY: insufficient

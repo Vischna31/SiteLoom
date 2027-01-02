@@ -1,0 +1,148 @@
+schema_version: "1.0"
+profile_id: ecommerce
+profile_version: "1.0.0"
+title: Интернет-магазин (демо)
+description: Вымышленный профиль для магазина «Северный Дом». Проверяет доставку, её стоимость и возврат.
+includes:
+  - shared/common_contacts.yaml
+crawl_hints:
+  topics:
+    DELIVERY:
+      url_or_anchor_regex: "dostav|delivery|оплат|достав"
+      criteria: [SHOP_DELIVERY_TERMS, SHOP_DELIVERY_COST]
+    RETURNS:
+      url_or_anchor_regex: "vozvrat|return|обмен|возврат|оферт"
+      criteria: [SHOP_RETURN_POLICY]
+    CONTACTS:
+      url_or_anchor_regex: "contact|about|контакт|реквизит|продав"
+      criteria: [COMMON_ORG_CONTACTS]
+  excluded_path_regex: "(?i)/login|/admin|/lk/|/cart|/checkout"
+criteria:
+  - criterion_id: SHOP_DELIVERY_TERMS
+    title: Условия доставки
+    statement: На сайте описаны условия доставки товара, включая срок или способ получения.
+    category: specific
+    applicability:
+      mode: always
+      basis_text: Применимо к интернет-магазину физических товаров
+      not_applicable_if:
+        keywords_any:
+          - продаются исключительно цифровые лицензии
+          - только цифровые невозвратные лицензии
+    allowed_sources: [HTML, PDF, XLSX, CSV]
+    required_fields: [delivery_terms]
+    extractors:
+      - id: delivery_text
+        op: text_regex
+        pattern: '(?P<delivery_terms>доставк[а-я]{0,6}.{0,80}(?:дн|курьер|пункт выдачи|самовывоз|транспортн))'
+      - id: delivery_days
+        op: text_regex
+        pattern: '(?P<delivery_terms>срок доставки.{0,40}\d+\s*(?:дн|день|дня|дней|рабоч))'
+      - id: delivery_heading
+        op: keyword_proximity
+        group_a: [доставка, доставк]
+        group_b: [срок, курьер, самовывоз, получен]
+        max_chars: 180
+    conflict_policy:
+      same_object_keys: [delivery_zone]
+      compare_field: delivery_terms
+    sufficiency:
+      mode: any
+      min_verified_observations: 1
+      require_coherence_in_single_doc: false
+      parts: [delivery_terms]
+    next_action_hint: Сверьте сроки и способы доставки с публичной офертой.
+    negation_phrases:
+      - доставка не осуществляется
+      - доставку не производим
+  - criterion_id: SHOP_DELIVERY_COST
+    title: Стоимость доставки
+    statement: На сайте указана стоимость доставки в рублях с привязкой к зоне или условию.
+    category: specific
+    applicability:
+      mode: always
+      basis_text: Применимо к интернет-магазину физических товаров
+      not_applicable_if:
+        keywords_any:
+          - продаются исключительно цифровые лицензии
+          - только цифровые невозвратные лицензии
+    allowed_sources: [HTML, PDF, XLSX, CSV]
+    required_fields: [price_value, delivery_zone]
+    extractors:
+      - id: cost_table
+        op: table_columns_match
+        columns:
+          delivery_zone: [зона, регион, направление, город]
+          price_value: [стоимость, цена, тариф]
+        value_types:
+          price_value: money_rub
+      - id: cost_text
+        op: text_regex
+        pattern: 'доставк[а-я]{0,6}.{0,40}?(?P<delivery_zone>по Москве|по России|по РФ|в регионы).{0,20}?(?P<price_raw>(?:\d{1,3}(?:\s\d{3})+|\d{2,})\s*(?:₽|руб))'
+        value_types:
+          price_value: money_rub
+      - id: cost_heading
+        op: keyword_proximity
+        group_a: [стоимость, цена, тариф]
+        group_b: [доставк]
+        max_chars: 160
+    conflict_policy:
+      same_object_keys: [delivery_zone]
+      rule: different_values_same_context_is_contradiction
+      different_period_is_compatible: true
+      compare_field: price_value
+    sufficiency:
+      mode: all
+      min_verified_observations: 1
+      require_coherence_in_single_doc: false
+      parts: [price_value, delivery_zone]
+    next_action_hint: Сверьте тариф доставки по зоне с офертой и калькулятором.
+  - criterion_id: SHOP_RETURN_POLICY
+    title: Порядок возврата товара
+    statement: На сайте описан порядок возврата товара с указанием срока возврата в днях и способа обращения.
+    category: specific
+    applicability:
+      mode: always
+      basis_text: Применимо к интернет-магазину физических товаров
+      not_applicable_if:
+        keywords_any:
+          - продаются исключительно цифровые лицензии
+          - только цифровые невозвратные лицензии
+    allowed_sources: [HTML, PDF]
+    required_fields: [return_window_days]
+    extractors:
+      - id: return_days
+        op: text_regex
+        pattern: 'возврат.{0,80}?(?P<return_window_days>\d{1,3})\s*(?:календарн\w+\s+)?дн'
+        value_types:
+          return_window_days: days
+      - id: return_days_rev
+        op: text_regex
+        pattern: '(?<!\d)(?P<return_window_days>\d{1,3})\s*(?:календарн\w+\s+)?дн[яей]{0,2}.{0,40}возврат'
+        value_types:
+          return_window_days: days
+      - id: return_channel
+        op: keyword_proximity
+        group_a: [возврат, обмен]
+        group_b: [дн, email, почт, заявлен, форм]
+        max_chars: 200
+      - id: return_denial
+        op: negation_guard
+        negation_phrases:
+          - возврат не осуществляется
+          - товары обмену и возврату не подлежат
+          - возврат товара не производится
+    conflict_policy:
+      same_object_keys: [channel_context]
+      compare_field: return_window_days
+    sufficiency:
+      mode: any
+      min_verified_observations: 1
+      require_coherence_in_single_doc: false
+      parts: [return_window_days]
+    next_action_hint: Сверьте срок и порядок возврата на странице правил и в оферте.
+    negation_phrases:
+      - возврат не осуществляется
+      - товары обмену и возврату не подлежат
+      - возврат товара не производится
+      - обмену и возврату не подлежат

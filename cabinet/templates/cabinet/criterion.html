@@ -1,0 +1,61 @@
+{% extends "cabinet/base.html" %}
+{% load cabinet_extras %}
+{% block title %}{{ row.criterion_id }}{% endblock %}
+{% block content %}
+<section class="card">
+  <p><a href="{% url 'job_summary' job.public_id %}">← К списку критериев</a></p>
+  <h1>{{ row.criterion_id }} · {{ row.title }}</h1>
+  <p>Автовывод: <strong>{{ row.auto_assessment.status|status_label }}</strong>
+     · Решение специалиста: <strong>{% if decision %}{{ decision.status|status_label }}{% else %}Не принято{% endif %}</strong></p>
+  <p>{{ row.statement }}</p>
+  <p>Применимость: {{ row.applicability.basis }}</p>
+  <p>{{ row.auto_assessment.explanation }}</p>
+  {% if row.auto_assessment.abstention_reasons %}
+    <p>Причины воздержания: {{ row.auto_assessment.abstention_reasons|join:", " }}</p>
+  {% endif %}
+  <p>Следующий шаг: {{ row.auto_assessment.next_action }}</p>
+</section>
+<section class="card">
+  <h2>Доказательства</h2>
+  {% for obs in row.auto_assessment.supporting_observations %}
+    <article class="obs">
+      <p>Подтверждающее · {{ obs.url }} · {{ obs.locator|locator_label }}</p>
+      <blockquote>{{ obs.quote }}</blockquote>
+      <p class="muted">SHA-256 {{ obs.sha256 }} · <a href="{% url 'download_snapshot' job.public_id obs.snapshot_id %}">Открыть снимок</a></p>
+    </article>
+  {% empty %}
+    <p>Подтверждающих наблюдений нет.</p>
+  {% endfor %}
+  {% for obs in row.auto_assessment.contradicting_observations %}
+    <article class="obs contra">
+      <p>Противоречащее · {{ obs.url }} · {{ obs.locator|locator_label }}</p>
+      <blockquote>{{ obs.quote }}</blockquote>
+      <p class="muted">SHA-256 {{ obs.sha256 }} · <a href="{% url 'download_snapshot' job.public_id obs.snapshot_id %}">Открыть снимок</a></p>
+    </article>
+  {% endfor %}
+</section>
+{% if can_decide %}
+<section class="card">
+  <h2>Решение специалиста</h2>
+  <p>Автовывод сохраняется отдельно. Ревизия #{{ decision.revision|default:0 }}</p>
+  <form method="post" action="{% url 'save_decision' job.public_id row.criterion_id %}">
+    {% csrf_token %}
+    <input type="hidden" name="revision" value="{{ decision.revision|default:0 }}">
+    <label class="choice"><input type="radio" name="status" value="confirmed" required> Подтверждено</label>
+    <label class="choice"><input type="radio" name="status" value="contradicted"> Противоречие</label>
+    <label class="choice"><input type="radio" name="status" value="insufficient"> Недостаточно данных</label>
+    <label class="choice"><input type="radio" name="status" value="not_applicable"> Неприменимо</label>
+    <label>Основание <textarea name="rationale" required minlength="8">{% if decision %}{{ decision.rationale }}{% endif %}</textarea></label>
+    <button type="submit">Сохранить решение</button>
+  </form>
+  {% if history %}
+    <h3>История</h3>
+    <ul>
+      {% for item in history %}
+        <li>рев. {{ item.revision }} · {{ item.status|status_label }} · {{ item.rationale }}</li>
+      {% endfor %}
+    </ul>
+  {% endif %}
+</section>
+{% endif %}
+{% endblock %}

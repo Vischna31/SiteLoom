@@ -1,0 +1,20 @@
+id: edu_02_contradicted
+profile_id: edu_center
+profile_version: 1.0.0
+crawl_meta:
+  target_domain: vector-edu.example
+  plan_closed: true
+  pages_fetched: 2
+  pages_failed: 0
+  pages_skipped_robots: 0
+  limits_hit: []
+documents:
+- file: course.html
+  url: https://vector-edu.example/courses/python
+  format: HTML
+- file: price.pdf
+  url: https://vector-edu.example/docs/price-2027.pdf
+  format: PDF
+expected:
+  EDU_PRICE: contradicted
+  EDU_PROGRAM: confirmed

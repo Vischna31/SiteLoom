@@ -1,0 +1,32 @@
+schema_version: "1.0"
+profile_id: housing_demo
+profile_version: "1.0.0"
+title: Управляющая компания (демо третьего профиля)
+description: Вымышленный профиль для проверки, что новая отрасль подключается только YAML-файлом.
+includes:
+  - shared/common_contacts.yaml
+crawl_hints:
+  topics:
+    CONTACTS:
+      url_or_anchor_regex: "contact|контакт|реквизит"
+      criteria: [COMMON_ORG_CONTACTS]
+criteria:
+  - criterion_id: HOUSING_OFFICE_HOURS
+    title: Часы приёма управляющей компании
+    statement: На сайте указаны часы приёма посетителей.
+    category: specific
+    applicability:
+      mode: always
+      basis_text: Применимо к сайту управляющей компании
+    allowed_sources: [HTML]
+    required_fields: [office_hours]
+    extractors:
+      - id: hours_text
+        op: text_regex
+        pattern: '(?P<office_hours>при[её]м.{0,40}\d{1,2}[:.]\d{2}.{0,20}\d{1,2}[:.]\d{2})'
+    sufficiency:
+      mode: any
+      min_verified_observations: 1
+      require_coherence_in_single_doc: false
+      parts: [office_hours]
+    next_action_hint: Сверьте часы приёма с объявлением в офисе.

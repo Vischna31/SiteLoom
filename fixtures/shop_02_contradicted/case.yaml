@@ -1,0 +1,19 @@
+id: shop_02_contradicted
+profile_id: ecommerce
+profile_version: 1.0.0
+crawl_meta:
+  target_domain: severny-dom.example
+  plan_closed: true
+  pages_fetched: 2
+  pages_failed: 0
+  pages_skipped_robots: 0
+  limits_hit: []
+documents:
+- file: returns.html
+  url: https://severny-dom.example/returns
+  format: HTML
+- file: offer.pdf
+  url: https://severny-dom.example/offer.pdf
+  format: PDF
+expected:
+  SHOP_RETURN_POLICY: contradicted
