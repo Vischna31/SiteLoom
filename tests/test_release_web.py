@@ -51,6 +51,38 @@ def test_demo_mode_opens_cabinet_without_password(users, settings):
     assert "Офлайн-демо на фикстурах" in response.content.decode()
     login_page = client.get("/login/")
     assert login_page.status_code == 302
+    crawl = client.post(
+        "/audits/start/",
+        {"mode": "crawl", "profile_id": "edu_center", "target_url": "https://example.org/"},
+    )
+    assert crawl.status_code == 302
+    assert not AuditJob.objects.filter(mode="crawl").exists()
+
+
+def test_demo_allowed_hosts_are_explicit():
+    import os
+    import subprocess
+    import sys
+
+    env = os.environ.copy()
+    env["SITELOOM_DEMO"] = "1"
+    env["DJANGO_SETTINGS_MODULE"] = "siteloom.settings"
+    env["SITELOOM_INLINE_WORKER"] = "0"
+    proc = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import django; django.setup(); from django.conf import settings; print(','.join(settings.ALLOWED_HOSTS))",
+        ],
+        cwd="/workspace",
+        env=env,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    hosts = proc.stdout.strip().split(",")
+    assert hosts == ["siteloom.apps.grok.bot", "127.0.0.1", "localhost", "testserver"]
+    assert "*" not in hosts
 
 
 @pytest.mark.django_db

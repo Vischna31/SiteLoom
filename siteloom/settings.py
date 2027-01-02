@@ -16,7 +16,9 @@ SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 USE_X_FORWARDED_HOST = True
 SITELOOM_DEMO = os.environ.get("SITELOOM_DEMO", "0") == "1" or bool(os.environ.get("CURSOR_APP_ID"))
 if SITELOOM_DEMO:
-    ALLOWED_HOSTS = ["*"]
+    ALLOWED_HOSTS = ["siteloom.apps.grok.bot", "127.0.0.1", "localhost", "testserver"]
+    if "https://siteloom.apps.grok.bot" not in CSRF_TRUSTED_ORIGINS:
+        CSRF_TRUSTED_ORIGINS.append("https://siteloom.apps.grok.bot")
 
 INSTALLED_APPS = [
     "django.contrib.admin",

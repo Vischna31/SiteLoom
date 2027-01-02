@@ -139,6 +139,12 @@ def run_job(job_id: int) -> None:
     job.started_at = timezone.now()
     job.save(update_fields=["status", "started_at"])
     try:
+        if settings.SITELOOM_DEMO and job.mode != "fixture":
+            job.status = "failed"
+            job.error_detail = "В демо-режиме доступны только фикстуры"
+            job.finished_at = timezone.now()
+            job.save(update_fields=["status", "error_detail", "finished_at"])
+            return
         if job.mode == "fixture":
             case_dir = resolve_fixture_dir(job.fixture_id)
             case = load_fixture_case(case_dir)
