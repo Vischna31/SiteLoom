@@ -5,6 +5,14 @@
 <section class="card">
   <h1>Сводка аудита</h1>
   <p>{{ job.target_url }} · {{ job.profile_id }} v{{ job.profile_version }}</p>
+  {% if job.etalon_approved_at %}
+    <p>Эталон утверждён{% if job.etalon_approved_by %} · {{ job.etalon_approved_by.username }}{% endif %}.</p>
+  {% elif can_approve %}
+    <form method="post" action="{% url 'approve_etalon' job.public_id %}">
+      {% csrf_token %}
+      <button type="submit">Утвердить эталон</button>
+    </form>
+  {% endif %}
   <p>
     <a href="{% url 'export_report' job.public_id %}?format=html">Экспорт HTML</a>
     ·

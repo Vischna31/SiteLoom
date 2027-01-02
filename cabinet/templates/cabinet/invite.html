@@ -1,0 +1,20 @@
+{% extends "cabinet/base.html" %}
+{% block title %}Установка пароля · SiteLoom{% endblock %}
+{% block content %}
+<section class="card narrow">
+  <h1>Установить пароль</h1>
+  {% if invalid %}
+    <p class="error">{{ error }}</p>
+    <p><a href="{% url 'login' %}">Перейти ко входу</a></p>
+  {% else %}
+    <p>Аккаунт {{ username }}. Задайте свой пароль. Ссылка сработает один раз.</p>
+    {% if error %}<p class="error">{{ error }}</p>{% endif %}
+    <form method="post">
+      {% csrf_token %}
+      <label>Пароль <input name="password" type="password" autocomplete="new-password" required></label>
+      <label>Пароль ещё раз <input name="password_confirm" type="password" autocomplete="new-password" required></label>
+      <button type="submit">Сохранить пароль</button>
+    </form>
+  {% endif %}
+</section>
+{% endblock %}

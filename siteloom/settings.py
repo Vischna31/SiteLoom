@@ -15,6 +15,9 @@ CSRF_TRUSTED_ORIGINS = [x for x in os.environ.get("CSRF_TRUSTED_ORIGINS", "").sp
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 USE_X_FORWARDED_HOST = True
 SITELOOM_DEMO = os.environ.get("SITELOOM_DEMO", "0") == "1" or bool(os.environ.get("CURSOR_APP_ID"))
+if not DEBUG and os.environ.get("CURSOR_APP_ID"):
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
 if SITELOOM_DEMO:
     # The published host forwards the provider hostname, not only the public app address.
     ALLOWED_HOSTS = [
