@@ -1,22 +1,3 @@
-class DemoCabinetMiddleware:
-    """В демо-режиме открывает кабинет от имени специалиста без формы пароля."""
-
-    def __init__(self, get_response):
-        self.get_response = get_response
-
-    def __call__(self, request):
-        from django.conf import settings
-
-        if getattr(settings, "SITELOOM_DEMO", False) and not request.user.is_authenticated:
-            from django.contrib.auth import login
-            from django.contrib.auth.models import User
-
-            user = User.objects.filter(username="specialist", is_active=True).first()
-            if user is not None:
-                login(request, user, backend="django.contrib.auth.backends.ModelBackend")
-        return self.get_response(request)
-
-
 class SecurityHeadersMiddleware:
     def __init__(self, get_response):
         self.get_response = get_response

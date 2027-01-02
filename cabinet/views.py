@@ -3,6 +3,7 @@ from pathlib import Path
 from django.conf import settings
 from django.contrib.auth import authenticate, login, logout
 from django.contrib.auth.decorators import login_required
+from django.core.exceptions import ValidationError
 from django.http import Http404, HttpResponse, HttpResponseForbidden
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_http_methods
@@ -31,16 +32,54 @@ def _job(request, public_id: str) -> AuditJob:
 
 
 def login_view(request):
-    if settings.SITELOOM_DEMO:
+    if request.user.is_authenticated:
         return redirect("home")
     error = ""
+    status = 200
     if request.method == "POST":
-        user = authenticate(request, username=request.POST.get("username"), password=request.POST.get("password"))
-        if user:
-            login(request, user)
-            return redirect("home")
-        error = "Неверное имя или пароль."
-    return render(request, "cabinet/login.html", {"error": error})
+        from cabinet.auth_limits import clear_login_failures, login_limited, note_login_failure
+
+        username = request.POST.get("username") or ""
+        if login_limited(request, username):
+            error = "Слишком много попыток входа. Подождите и попробуйте снова."
+            status = 429
+        else:
+            user = authenticate(request, username=username, password=request.POST.get("password"))
+            if user:
+                clear_login_failures(request, username)
+                login(request, user)
+                return redirect("home")
+            note_login_failure(request, username)
+            error = "Неверное имя или пароль."
+    return render(request, "cabinet/login.html", {"error": error}, status=status)
+
+
+def register_view(request):
+    if request.user.is_authenticated:
+        return redirect("home")
+    error = ""
+    status = 200
+    if request.method == "POST":
+        from cabinet.accounts import register_visitor
+        from cabinet.auth_limits import note_registration, register_limited
+
+        if register_limited(request):
+            error = "Слишком много регистраций. Подождите и попробуйте снова."
+            status = 429
+        else:
+            note_registration(request)
+            try:
+                user = register_visitor(
+                    request.POST.get("username") or "",
+                    request.POST.get("password") or "",
+                    request.POST.get("password_confirm") or "",
+                )
+            except ValidationError as exc:
+                error = " ".join(exc.messages)
+            else:
+                login(request, user)
+                return redirect("home")
+    return render(request, "cabinet/register.html", {"error": error}, status=status)
 
 
 @require_http_methods(["POST"])

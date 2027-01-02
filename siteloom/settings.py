@@ -16,7 +16,14 @@ SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 USE_X_FORWARDED_HOST = True
 SITELOOM_DEMO = os.environ.get("SITELOOM_DEMO", "0") == "1" or bool(os.environ.get("CURSOR_APP_ID"))
 if SITELOOM_DEMO:
-    ALLOWED_HOSTS = ["siteloom.apps.grok.bot", "127.0.0.1", "localhost", "testserver"]
+    # The published host forwards the provider hostname, not only the public app address.
+    ALLOWED_HOSTS = [
+        "siteloom.apps.grok.bot",
+        ".vercel.app",
+        "127.0.0.1",
+        "localhost",
+        "testserver",
+    ]
     if "https://siteloom.apps.grok.bot" not in CSRF_TRUSTED_ORIGINS:
         CSRF_TRUSTED_ORIGINS.append("https://siteloom.apps.grok.bot")
 
@@ -37,7 +44,6 @@ MIDDLEWARE = [
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
-    "cabinet.middleware.DemoCabinetMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
     "cabinet.middleware.SecurityHeadersMiddleware",
@@ -61,6 +67,30 @@ TEMPLATES = [
     }
 ]
 
+def _ensure_writable_dir(path: Path) -> bool:
+    try:
+        path.mkdir(parents=True, exist_ok=True)
+        probe = path / ".siteloom-write"
+        probe.write_text("ok", encoding="utf-8")
+        probe.unlink()
+        return True
+    except OSError:
+        return False
+
+
+def _data_dir() -> Path:
+    preferred = BASE_DIR / "var"
+    if _ensure_writable_dir(preferred):
+        return preferred
+    fallback = Path("/tmp/siteloom")
+    _ensure_writable_dir(fallback)
+    _ensure_writable_dir(fallback / "static")
+    return fallback
+
+
+DATA_DIR = _data_dir()
+
+
 def _database_from_url(url: str) -> dict:
     from urllib.parse import unquote, urlparse
 
@@ -75,7 +105,7 @@ def _database_from_url(url: str) -> dict:
             "PORT": str(parsed.port or 5432),
         }
     if parsed.scheme == "sqlite":
-        name = parsed.path or str(BASE_DIR / "var" / "siteloom.sqlite3")
+        name = parsed.path or str(DATA_DIR / "siteloom.sqlite3")
         if name.startswith("//"):
             name = name[1:]
         return {"ENGINE": "django.db.backends.sqlite3", "NAME": name, "OPTIONS": {"timeout": 30}}
@@ -88,21 +118,36 @@ else:
     DATABASES = {
         "default": {
             "ENGINE": "django.db.backends.sqlite3",
-            "NAME": BASE_DIR / "var" / "siteloom.sqlite3",
+            "NAME": DATA_DIR / "siteloom.sqlite3",
             "OPTIONS": {"timeout": 30},
         }
     }
 
 AUTH_PASSWORD_VALIDATORS = [
+    {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
     {"NAME": "django.contrib.auth.password_validation.MinimumLengthValidator", "OPTIONS": {"min_length": 8}},
+    {"NAME": "django.contrib.auth.password_validation.CommonPasswordValidator"},
+    {"NAME": "django.contrib.auth.password_validation.NumericPasswordValidator"},
 ]
+CACHES = {
+    "default": {
+        "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+        "LOCATION": "siteloom-auth",
+    }
+}
+LOGIN_FAILURE_LIMIT = 8
+LOGIN_IP_FAILURE_LIMIT = 30
+LOGIN_FAILURE_WINDOW = 15 * 60
+REGISTER_IP_LIMIT = 8
+REGISTER_GLOBAL_LIMIT = 40
+REGISTER_WINDOW = 60 * 60
 LANGUAGE_CODE = "ru-ru"
 TIME_ZONE = "UTC"
 USE_I18N = True
 USE_TZ = True
 
 STATIC_URL = "static/"
-STATIC_ROOT = BASE_DIR / "var" / "static"
+STATIC_ROOT = DATA_DIR / "static"
 STORAGES = {
     "default": {
         "BACKEND": "django.core.files.storage.FileSystemStorage",
@@ -118,12 +163,11 @@ LOGIN_REDIRECT_URL = "/"
 LOGOUT_REDIRECT_URL = "/login/"
 
 PROFILES_DIR = Path(os.environ.get("PROFILES_DIR", BASE_DIR / "profiles"))
-SNAPSHOT_DIR = Path(os.environ.get("SNAPSHOT_DIR", BASE_DIR / "var" / "snapshots"))
+SNAPSHOT_DIR = Path(os.environ.get("SNAPSHOT_DIR", DATA_DIR / "snapshots"))
 SNAPSHOT_TTL_DAYS = int(os.environ.get("SNAPSHOT_TTL_DAYS", "30"))
 FIXTURES_DIR = BASE_DIR / "fixtures"
 SITELOOM_INLINE_WORKER = os.environ.get("SITELOOM_INLINE_WORKER", "1") == "1"
 PARSER_ISOLATE = os.environ.get("SITELOOM_PARSER_INLINE", "0") != "1"
 SITELOOM_VERSION = "0.1.0"
 
-(BASE_DIR / "var").mkdir(exist_ok=True)
-SNAPSHOT_DIR.mkdir(parents=True, exist_ok=True)
+_ensure_writable_dir(SNAPSHOT_DIR)

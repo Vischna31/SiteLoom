@@ -43,20 +43,121 @@ def _run_fixture(client, fixture_id, profile_id):
 
 
 @pytest.mark.django_db
-def test_demo_mode_opens_cabinet_without_password(users, settings):
+def test_demo_mode_requires_login_and_blocks_crawl(users, settings):
     settings.SITELOOM_DEMO = True
     client = Client()
     response = client.get("/")
-    assert response.status_code == 200
-    assert "Офлайн-демо на фикстурах" in response.content.decode()
+    assert response.status_code == 302
+    assert response["Location"].startswith("/login/")
     login_page = client.get("/login/")
-    assert login_page.status_code == 302
+    assert login_page.status_code == 200
+    body = login_page.content.decode()
+    assert "Вход в кабинет" in body
+    assert "Создать кабинет" in body
+    assert "siteloom-demo" not in body
+    login(client, "specialist")
+    home = client.get("/")
+    assert home.status_code == 200
+    assert "Офлайн-демо на фикстурах" in home.content.decode()
     crawl = client.post(
         "/audits/start/",
         {"mode": "crawl", "profile_id": "edu_center", "target_url": "https://example.org/"},
     )
     assert crawl.status_code == 302
     assert not AuditJob.objects.filter(mode="crawl").exists()
+
+
+@pytest.mark.django_db
+def test_registration_creates_isolated_cabinet(settings):
+    from django.core.cache import cache
+
+    cache.clear()
+    settings.SITELOOM_DEMO = True
+    first = Client()
+    created = first.post(
+        "/register/",
+        {
+            "username": "friend_one",
+            "password": "River-stone-42",
+            "password_confirm": "River-stone-42",
+        },
+    )
+    assert created.status_code == 302
+    home = first.get("/")
+    assert home.status_code == 200
+    jobs = list(AuditJob.objects.filter(organization__members__user__username="friend_one"))
+    assert {job.fixture_id for job in jobs} == {
+        "edu_02_contradicted",
+        "shop_01_confirmed",
+        "housing_01_confirmed",
+    }
+    assert all(job.status in {"completed", "completed_with_gaps"} for job in jobs)
+    public_id = jobs[0].public_id
+    assert first.get(f"/audits/{public_id}/summary/").status_code == 200
+
+    second = Client()
+    other = second.post(
+        "/register/",
+        {
+            "username": "friend_two",
+            "password": "Maple-window-19",
+            "password_confirm": "Maple-window-19",
+        },
+    )
+    assert other.status_code == 302
+    assert second.get(f"/audits/{public_id}/summary/").status_code == 404
+    assert second.get(f"/api/v1/audits/{public_id}").status_code == 404
+    own = AuditJob.objects.filter(organization__members__user__username="friend_two")
+    assert own.count() == 3
+    assert not own.filter(public_id=public_id).exists()
+
+
+@pytest.mark.django_db
+def test_registration_rejects_weak_password_and_rate_limits(settings):
+    from django.core.cache import cache
+
+    cache.clear()
+    client = Client()
+    weak = client.post(
+        "/register/",
+        {"username": "weak_user", "password": "12345678", "password_confirm": "12345678"},
+    )
+    assert weak.status_code == 200
+    assert "парол" in weak.content.decode().lower() or "распростран" in weak.content.decode().lower()
+    assert not User.objects.filter(username="weak_user").exists()
+
+    settings.REGISTER_IP_LIMIT = 1
+    cache.clear()
+    limited = Client()
+    limited.post(
+        "/register/",
+        {"username": "ab", "password": "River-stone-42", "password_confirm": "River-stone-42"},
+    )
+    blocked = limited.post(
+        "/register/",
+        {
+            "username": "late_user",
+            "password": "River-stone-42",
+            "password_confirm": "River-stone-42",
+        },
+    )
+    assert blocked.status_code == 429
+    assert not User.objects.filter(username="late_user").exists()
+
+
+@pytest.mark.django_db
+def test_login_rate_limit(users, settings):
+    from django.core.cache import cache
+
+    cache.clear()
+    settings.LOGIN_FAILURE_LIMIT = 2
+    client = Client()
+    for _ in range(2):
+        failed = client.post("/login/", {"username": "specialist", "password": "wrong-password"})
+        assert failed.status_code == 200
+    blocked = client.post("/login/", {"username": "specialist", "password": "wrong-password"})
+    assert blocked.status_code == 429
+    assert "Слишком много попыток" in blocked.content.decode()
 
 
 def test_demo_allowed_hosts_are_explicit():
@@ -81,8 +182,70 @@ def test_demo_allowed_hosts_are_explicit():
         check=True,
     )
     hosts = proc.stdout.strip().split(",")
-    assert hosts == ["siteloom.apps.grok.bot", "127.0.0.1", "localhost", "testserver"]
+    assert hosts == [
+        "siteloom.apps.grok.bot",
+        ".vercel.app",
+        "127.0.0.1",
+        "localhost",
+        "testserver",
+    ]
     assert "*" not in hosts
+
+
+def test_settings_import_on_read_only_app_dir(tmp_path):
+    import os
+    import shutil
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    app = tmp_path / "app"
+    shutil.copytree(
+        root,
+        app,
+        ignore=shutil.ignore_patterns(".git", ".venv", "var", "__pycache__", ".pytest_cache"),
+    )
+    for path in [app, *app.rglob("*")]:
+        path.chmod(path.stat().st_mode & ~0o222)
+    env = os.environ.copy()
+    env["DJANGO_SETTINGS_MODULE"] = "siteloom.settings"
+    env["SITELOOM_DEMO"] = "1"
+    env["PYTHONPATH"] = str(app)
+    env.pop("DATABASE_URL", None)
+    try:
+        proc = subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                "import django; django.setup(); from django.conf import settings; print(settings.DATA_DIR)",
+            ],
+            cwd=app,
+            env=env,
+            capture_output=True,
+            text=True,
+        )
+    finally:
+        for path in [app, *app.rglob("*")]:
+            path.chmod(path.stat().st_mode | 0o200)
+    assert proc.returncode == 0, proc.stderr
+    assert proc.stdout.strip() == "/tmp/siteloom"
+
+
+def test_demo_accepts_provider_host_and_rejects_unknown(settings):
+    settings.ALLOWED_HOSTS = [
+        "siteloom.apps.grok.bot",
+        ".vercel.app",
+        "127.0.0.1",
+        "localhost",
+        "testserver",
+    ]
+    client = Client()
+    accepted = client.get("/", HTTP_HOST="siteloom-demo.vercel.app")
+    assert accepted.status_code == 302
+    assert accepted["Location"].startswith("/login/")
+    rejected = client.get("/", HTTP_HOST="evil.example")
+    assert rejected.status_code == 400
 
 
 @pytest.mark.django_db

@@ -3,13 +3,14 @@
 {% block content %}
 <section class="card narrow">
   <h1>Вход в кабинет</h1>
-  <p>Локальный вход. Пароль задаётся только в окружении и не хранится в приложении.</p>
+  <p>Войдите со своим именем и паролем. Каждый кабинет видит только свои проверки.</p>
   {% if error %}<p class="error">{{ error }}</p>{% endif %}
   <form method="post">
     {% csrf_token %}
-    <label>Имя <input name="username" autocomplete="username"></label>
-    <label>Пароль <input name="password" type="password" autocomplete="current-password"></label>
+    <label>Имя <input name="username" autocomplete="username" required></label>
+    <label>Пароль <input name="password" type="password" autocomplete="current-password" required></label>
     <button type="submit">Войти</button>
   </form>
+  <p><a href="{% url 'register' %}">Создать кабинет</a></p>
 </section>
 {% endblock %}

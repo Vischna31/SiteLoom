@@ -1,0 +1,17 @@
+{% extends "cabinet/base.html" %}
+{% block title %}Регистрация · SiteLoom{% endblock %}
+{% block content %}
+<section class="card narrow">
+  <h1>Создать кабинет</h1>
+  <p>Укажите имя и пароль. После регистрации откроется ваш кабинет с готовыми демо-отчётами на вымышленных материалах.</p>
+  {% if error %}<p class="error">{{ error }}</p>{% endif %}
+  <form method="post">
+    {% csrf_token %}
+    <label>Имя <input name="username" autocomplete="username" required minlength="3" maxlength="32"></label>
+    <label>Пароль <input name="password" type="password" autocomplete="new-password" required></label>
+    <label>Пароль ещё раз <input name="password_confirm" type="password" autocomplete="new-password" required></label>
+    <button type="submit">Зарегистрироваться</button>
+  </form>
+  <p><a href="{% url 'login' %}">Уже есть кабинет</a></p>
+</section>
+{% endblock %}
