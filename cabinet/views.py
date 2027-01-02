@@ -94,8 +94,13 @@ def start_audit(request):
     )
     if mode == "fixture":
         fixture_id = request.POST.get("fixture_id") or ""
-        case_dir = Path(settings.FIXTURES_DIR) / fixture_id
-        if not (case_dir / "case.yaml").exists():
+        from cabinet.services import active_job_count, resolve_fixture_dir
+
+        if active_job_count(membership.organization) >= 5:
+            return redirect("home")
+        try:
+            case_dir = resolve_fixture_dir(fixture_id)
+        except ValueError:
             return redirect("home")
         job.fixture_id = fixture_id
         job.target_url = f"fixture://{fixture_id}"
@@ -105,6 +110,10 @@ def start_audit(request):
         job.profile_id = case["profile_id"]
         job.profile_version = case.get("profile_version") or profile.profile_version
     else:
+        from cabinet.services import active_job_count
+
+        if active_job_count(membership.organization) >= 5:
+            return redirect("home")
         try:
             url, _ = normalize_public_url(request.POST.get("target_url") or "")
         except UrlPolicyError:

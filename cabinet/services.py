@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import uuid
 from pathlib import Path
 
@@ -21,8 +22,28 @@ from parsers.runner import parse_isolated
 from reports.export import build_report
 
 
+FIXTURE_ID_RE = re.compile(r"^[a-z0-9_]{1,80}$")
+MAX_ACTIVE_JOBS = 5
+
+
 def new_public_id() -> str:
     return "aud_" + uuid.uuid4().hex[:10]
+
+
+def resolve_fixture_dir(fixture_id: str) -> Path:
+    if not FIXTURE_ID_RE.fullmatch(fixture_id or ""):
+        raise ValueError("bad_fixture")
+    root = Path(settings.FIXTURES_DIR).resolve()
+    case_dir = (root / fixture_id).resolve()
+    if root not in case_dir.parents and case_dir != root:
+        raise ValueError("bad_fixture")
+    if not (case_dir / "case.yaml").is_file():
+        raise ValueError("bad_fixture")
+    return case_dir
+
+
+def active_job_count(org) -> int:
+    return AuditJob.objects.filter(organization=org, status__in=["queued", "running", "canceling"]).count()
 
 
 def job_for_org(org, public_id: str) -> AuditJob:
@@ -119,7 +140,7 @@ def run_job(job_id: int) -> None:
     job.save(update_fields=["status", "started_at"])
     try:
         if job.mode == "fixture":
-            case_dir = Path(settings.FIXTURES_DIR) / job.fixture_id
+            case_dir = resolve_fixture_dir(job.fixture_id)
             case = load_fixture_case(case_dir)
             documents = []
             for i, item in enumerate(case["documents"], 1):

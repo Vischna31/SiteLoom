@@ -89,6 +89,10 @@ def create_audit(request, payload: AuditIn):
             },
             status=200,
         )
+    from cabinet.services import active_job_count, resolve_fixture_dir
+
+    if active_job_count(membership.organization) >= 5:
+        raise HttpError(429, "Слишком много незавершённых проверок")
     limits = payload.limits or LimitsIn()
     job = AuditJob(
         public_id=new_public_id(),
@@ -103,6 +107,10 @@ def create_audit(request, payload: AuditIn):
         fixture_id=payload.fixture_id or "",
     )
     if job.mode == "fixture":
+        try:
+            resolve_fixture_dir(job.fixture_id)
+        except ValueError as exc:
+            raise HttpError(400, "Некорректная фикстура") from exc
         job.target_url = f"fixture://{job.fixture_id}"
     elif settings.SITELOOM_DEMO:
         raise HttpError(400, "В демо-режиме доступны только фикстуры")
