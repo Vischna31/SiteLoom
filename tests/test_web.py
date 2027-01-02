@@ -12,9 +12,15 @@ from cabinet.worker import process_one
 def users(db):
     org = Organization.objects.create(name="Демо", slug="demo")
     other = Organization.objects.create(name="Другая", slug="other")
-    specialist = User.objects.create_user("specialist", password="siteloom-demo")
-    manager = User.objects.create_user("manager", password="siteloom-demo")
-    stranger = User.objects.create_user("stranger", password="siteloom-demo")
+    specialist = User.objects.create_user("specialist")
+    manager = User.objects.create_user("manager")
+    stranger = User.objects.create_user("stranger")
+    specialist.set_unusable_password()
+    manager.set_unusable_password()
+    stranger.set_unusable_password()
+    specialist.save()
+    manager.save()
+    stranger.save()
     Membership.objects.create(user=specialist, organization=org, role="specialist")
     Membership.objects.create(user=manager, organization=org, role="manager")
     Membership.objects.create(user=stranger, organization=other, role="specialist")
@@ -22,7 +28,9 @@ def users(db):
 
 
 def login(client, username):
-    assert client.login(username=username, password="siteloom-demo")
+    from django.contrib.auth.models import User
+
+    client.force_login(User.objects.get(username=username))
 
 
 @pytest.mark.django_db

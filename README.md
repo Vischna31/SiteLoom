@@ -31,10 +31,13 @@ python manage.py migrate
 python manage.py seed_demo
 ```
 
-Демо-вход:
+В опубликованном демо кабинет открывается сразу, без формы пароля. Для локального входа задайте пароль только в окружении:
 
-- специалист: `specialist` / `siteloom-demo`
-- руководитель: `manager` / `siteloom-demo`
+```bash
+SITELOOM_DEMO_PASSWORD='ваш-локальный-пароль' python manage.py seed_demo
+```
+
+Без этой переменной у демо-пользователей нет пригодного пароля.
 
 ## Запуск
 

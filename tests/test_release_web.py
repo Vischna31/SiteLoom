@@ -15,9 +15,15 @@ from cabinet.worker import process_one
 def users(db):
     org = Organization.objects.create(name="Демо", slug="demo")
     other = Organization.objects.create(name="Другая", slug="other")
-    specialist = User.objects.create_user("specialist", password="siteloom-demo")
-    manager = User.objects.create_user("manager", password="siteloom-demo")
-    stranger = User.objects.create_user("stranger", password="siteloom-demo")
+    specialist = User.objects.create_user("specialist")
+    manager = User.objects.create_user("manager")
+    stranger = User.objects.create_user("stranger")
+    specialist.set_unusable_password()
+    manager.set_unusable_password()
+    stranger.set_unusable_password()
+    specialist.save()
+    manager.save()
+    stranger.save()
     Membership.objects.create(user=specialist, organization=org, role="specialist")
     Membership.objects.create(user=manager, organization=org, role="manager")
     Membership.objects.create(user=stranger, organization=other, role="specialist")
@@ -25,13 +31,26 @@ def users(db):
 
 
 def login(client, username):
-    assert client.login(username=username, password="siteloom-demo")
+    from django.contrib.auth.models import User
+
+    client.force_login(User.objects.get(username=username))
 
 
 def _run_fixture(client, fixture_id, profile_id):
     client.post("/audits/start/", {"mode": "fixture", "profile_id": profile_id, "fixture_id": fixture_id})
     process_one()
     return AuditJob.objects.latest("created_at")
+
+
+@pytest.mark.django_db
+def test_demo_mode_opens_cabinet_without_password(users, settings):
+    settings.SITELOOM_DEMO = True
+    client = Client()
+    response = client.get("/")
+    assert response.status_code == 200
+    assert "Офлайн-демо на фикстурах" in response.content.decode()
+    login_page = client.get("/login/")
+    assert login_page.status_code == 302
 
 
 @pytest.mark.django_db

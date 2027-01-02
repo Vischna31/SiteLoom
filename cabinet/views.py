@@ -31,6 +31,8 @@ def _job(request, public_id: str) -> AuditJob:
 
 
 def login_view(request):
+    if settings.SITELOOM_DEMO:
+        return redirect("home")
     error = ""
     if request.method == "POST":
         user = authenticate(request, username=request.POST.get("username"), password=request.POST.get("password"))
