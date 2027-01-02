@@ -3,7 +3,7 @@
 {% block content %}
 <section class="card narrow">
   <h1>Вход в кабинет</h1>
-  <p>Локальный демо-режим. Специалист: <code>specialist</code>, пароль указан в README.</p>
+  <p>Демо-вход: <code>specialist</code> / <code>siteloom-demo</code>. Данные вымышленные.</p>
   {% if error %}<p class="error">{{ error }}</p>{% endif %}
   <form method="post">
     {% csrf_token %}

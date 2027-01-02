@@ -6,6 +6,7 @@
   <p class="muted">Только открытые HTTP(S)-страницы домена, без входа, без отправки форм, без OCR и выполнения JavaScript.</p>
   {% if error %}<p class="error">{{ error }}</p>{% endif %}
   {% if role != "manager" %}
+  {% if not demo_mode %}
   <form method="post" action="{% url 'start_audit' %}">
     {% csrf_token %}
     <input type="hidden" name="mode" value="crawl">
@@ -31,6 +32,9 @@
     <button type="submit">Запустить проверку</button>
   </form>
   <hr>
+  {% else %}
+  <p class="muted">Демо-режим: доступны только вымышленные фикстуры, без обхода реальных сайтов.</p>
+  {% endif %}
   <h2>Офлайн-демо на фикстурах</h2>
   <form method="post" action="{% url 'start_audit' %}">
     {% csrf_token %}

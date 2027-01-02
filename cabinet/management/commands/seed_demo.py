@@ -16,8 +16,7 @@ class Command(BaseCommand):
         ]
         for username, password, role in users:
             user, created = User.objects.get_or_create(username=username, defaults={"is_staff": role == "admin"})
-            if created or not user.has_usable_password():
-                user.set_password(password)
-                user.save()
+            user.set_password(password)
+            user.save()
             Membership.objects.update_or_create(user=user, defaults={"organization": org, "role": role})
         self.stdout.write("Демо-пользователи: specialist / manager / admin, пароль siteloom-demo")

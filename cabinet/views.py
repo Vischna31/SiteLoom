@@ -55,7 +55,13 @@ def home(request):
     return render(
         request,
         "cabinet/home.html",
-        {"jobs": jobs, "profiles": profiles, "fixtures": fixtures, "role": membership.role},
+        {
+            "jobs": jobs,
+            "profiles": profiles,
+            "fixtures": fixtures,
+            "role": membership.role,
+            "demo_mode": settings.SITELOOM_DEMO,
+        },
     )
 
 
@@ -66,6 +72,8 @@ def start_audit(request):
     if membership.role == "manager":
         return HttpResponseForbidden("Руководитель не запускает проверки.")
     mode = request.POST.get("mode") or "crawl"
+    if settings.SITELOOM_DEMO and mode != "fixture":
+        return redirect("home")
     profile_id = request.POST.get("profile_id")
     profiles = {p.profile_id: p for p in discover_profiles(settings.PROFILES_DIR)}
     profile = profiles.get(profile_id)
@@ -108,6 +116,7 @@ def start_audit(request):
                     "profiles": discover_profiles(settings.PROFILES_DIR),
                     "fixtures": sorted(p.name for p in Path(settings.FIXTURES_DIR).iterdir() if (p / "case.yaml").exists()),
                     "role": membership.role,
+                    "demo_mode": settings.SITELOOM_DEMO,
                     "error": "Укажите публичный HTTP(S) адрес без локальных и служебных имён.",
                 },
             )

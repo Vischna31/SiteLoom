@@ -1,5 +1,6 @@
 from ninja import NinjaAPI, Schema
 from ninja.errors import HttpError
+from django.conf import settings
 from django.http import HttpResponse
 
 from audit_core.profile_loader import discover_profiles
@@ -103,6 +104,8 @@ def create_audit(request, payload: AuditIn):
     )
     if job.mode == "fixture":
         job.target_url = f"fixture://{job.fixture_id}"
+    elif settings.SITELOOM_DEMO:
+        raise HttpError(400, "В демо-режиме доступны только фикстуры")
     else:
         try:
             job.target_url, _ = normalize_public_url(payload.target_url)
