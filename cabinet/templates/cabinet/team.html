@@ -9,6 +9,15 @@
     <p>Новая ссылка, передайте её участнику:</p>
     <p><a href="{{ invite_link }}">{{ invite_link }}</a></p>
   {% endif %}
+  {% if pending_links %}
+    <h2>Ссылки для установки пароля</h2>
+    <p>Каждая ссылка одноразовая и действует 7 дней. Передайте её только этому участнику.</p>
+    <ul>
+      {% for item in pending_links %}
+        <li>{{ item.username }} · <a href="{{ item.url }}">{{ item.url }}</a></li>
+      {% endfor %}
+    </ul>
+  {% endif %}
   <div class="table-wrap">
     <table>
       <thead><tr><th>Имя</th><th>Роль</th><th>Пароль</th><th></th></tr></thead>

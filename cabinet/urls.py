@@ -4,6 +4,7 @@ from cabinet import views
 
 urlpatterns = [
     path("login/", views.login_view, name="login"),
+    path("setup/", views.setup_view, name="setup"),
     path("register/", views.register_view, name="register"),
     path("invite/<str:token>/", views.invite_view, name="invite"),
     path("team/", views.team_view, name="team"),

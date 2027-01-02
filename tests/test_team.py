@@ -150,7 +150,6 @@ def test_self_registration_stays_in_personal_org(team):
 
 
 @pytest.mark.django_db
-@pytest.mark.django_db
 def test_api_decision_rejects_short_rationale(team):
     client = Client()
     client.force_login(User.objects.get(username="expert1"))
@@ -163,13 +162,50 @@ def test_api_decision_rejects_short_rationale(team):
     assert response.status_code == 400
 
 
-def test_invite_setup_page_is_absent(team):
-    issue_missing_invites()
-    response = Client().get("/invite/setup/")
-    assert response.status_code in {400, 404}
-    body = response.content.decode()
-    assert "nikita" not in body
-    assert "https://siteloom.apps.grok.bot/invite/" not in body
+def test_lead_claim_page_closes_after_password_is_set(team):
+    client = Client()
+    login_page = client.get("/login/")
+    assert login_page.status_code == 200
+    assert "/setup/" in login_page.content.decode()
+    page = client.get("/setup/")
+    assert page.status_code == 200
+    assert "nikita" in page.content.decode()
+    saved = client.post(
+        "/setup/",
+        {"password": "River-stone-42", "password_confirm": "River-stone-42"},
+    )
+    assert saved.status_code == 302
+    nikita = User.objects.get(username="nikita")
+    assert nikita.check_password("River-stone-42")
+    assert Client().get("/setup/").status_code == 404
+    again = Client().post(
+        "/setup/",
+        {"password": "Maple-window-19", "password_confirm": "Maple-window-19"},
+    )
+    assert again.status_code == 404
+    nikita.refresh_from_db()
+    assert nikita.check_password("River-stone-42")
+    closed_login = Client().get("/login/")
+    assert "/setup/" not in closed_login.content.decode()
+
+
+@pytest.mark.django_db
+def test_lead_team_page_shows_pending_invite_links(team):
+    nikita = User.objects.get(username="nikita")
+    nikita.set_password("River-stone-42")
+    nikita.save()
+    lead = Client()
+    lead.force_login(nikita)
+    page = lead.get("/team/")
+    assert page.status_code == 200
+    body = page.content.decode()
+    assert "expert1" in body
+    assert "expert2" in body
+    assert "customer" in body
+    assert "/invite/" in body
+    expert = Client()
+    expert.force_login(User.objects.get(username="expert1"))
+    assert expert.get("/team/").status_code == 403
 
 
 @pytest.mark.django_db

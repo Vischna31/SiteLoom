@@ -58,6 +58,49 @@ def ensure_team() -> Organization:
     return org
 
 
+def lead_unclaimed() -> bool:
+    user = User.objects.filter(username="nikita", is_active=True).first()
+    return user is not None and not user.has_usable_password()
+
+
+def claim_lead(password: str, password_confirm: str) -> User | None:
+    from django.contrib.auth.password_validation import validate_password
+    from django.core.exceptions import ValidationError
+    from django.utils import timezone
+
+    from cabinet.models import Invite
+
+    if password != password_confirm:
+        raise ValidationError("Пароли не совпадают.")
+    with transaction.atomic():
+        user = User.objects.select_for_update().filter(username="nikita", is_active=True).first()
+        if user is None or user.has_usable_password():
+            return None
+        validate_password(password, user=user)
+        user.set_password(password)
+        user.save(update_fields=["password"])
+        Invite.objects.filter(user=user, used_at__isnull=True).update(
+            used_at=timezone.now(),
+            delivery_token="",
+        )
+        return user
+
+
+def pending_invite_links(organization) -> list[dict]:
+    rows = []
+    members = Membership.objects.filter(organization=organization).select_related("user").order_by("user__username")
+    for item in members:
+        if item.user.username == "nikita" or item.user.has_usable_password():
+            continue
+        invite = active_invite(item.user)
+        if invite is None or not invite.delivery_token:
+            token = issue_invite(item.user)
+        else:
+            token = invite.delivery_token
+        rows.append({"username": item.user.username, "url": invite_url(token)})
+    return rows
+
+
 def issue_missing_invites() -> list[tuple[str, str, str]]:
     issued = []
     for username, role in TEAM_ACCOUNTS:

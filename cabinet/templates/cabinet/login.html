@@ -12,5 +12,6 @@
     <button type="submit">Войти</button>
   </form>
   <p><a href="{% url 'register' %}">Создать кабинет</a></p>
+  {% if setup_open %}<p><a href="{% url 'setup' %}">Задать пароль ведущего эксперта</a></p>{% endif %}
 </section>
 {% endblock %}

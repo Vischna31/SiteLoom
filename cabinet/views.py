@@ -52,7 +52,45 @@ def login_view(request):
                 return redirect("home")
             note_login_failure(request, username)
             error = "Неверное имя или пароль."
-    return render(request, "cabinet/login.html", {"error": error}, status=status)
+    from cabinet.team import lead_unclaimed
+
+    return render(
+        request,
+        "cabinet/login.html",
+        {"error": error, "setup_open": lead_unclaimed()},
+        status=status,
+    )
+
+
+def setup_view(request):
+    from cabinet.auth_limits import note_registration, register_limited
+    from cabinet.team import claim_lead, lead_unclaimed
+
+    if not lead_unclaimed():
+        raise Http404()
+    error = ""
+    status = 200
+    if request.method == "POST":
+        if register_limited(request):
+            error = "Слишком много попыток. Подождите и попробуйте снова."
+            status = 429
+        else:
+            note_registration(request)
+            try:
+                user = claim_lead(
+                    request.POST.get("password") or "",
+                    request.POST.get("password_confirm") or "",
+                )
+            except ValidationError as exc:
+                error = " ".join(exc.messages)
+            else:
+                if user is None:
+                    raise Http404()
+                login(request, user)
+                return redirect("home")
+            if not lead_unclaimed():
+                raise Http404()
+    return render(request, "cabinet/setup.html", {"error": error}, status=status)
 
 
 def invite_view(request, token):
@@ -400,10 +438,14 @@ def _team_context(request, invite_link="", error=""):
                 "has_password": item.user.has_usable_password(),
             }
         )
+    from cabinet.team import pending_invite_links
+
+    pending = pending_invite_links(membership.organization) if membership.role == "lead_expert" else []
     return {
         "members": rows,
         "roles": TEAM_ROLE_CHOICES,
         "invite_link": invite_link,
+        "pending_links": pending,
         "error": error,
     }
 
