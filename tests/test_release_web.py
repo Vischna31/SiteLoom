@@ -192,6 +192,46 @@ def test_demo_allowed_hosts_are_explicit():
     assert "*" not in hosts
 
 
+def test_settings_import_on_read_only_app_dir(tmp_path):
+    import os
+    import shutil
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    app = tmp_path / "app"
+    shutil.copytree(
+        root,
+        app,
+        ignore=shutil.ignore_patterns(".git", ".venv", "var", "__pycache__", ".pytest_cache"),
+    )
+    for path in [app, *app.rglob("*")]:
+        path.chmod(path.stat().st_mode & ~0o222)
+    env = os.environ.copy()
+    env["DJANGO_SETTINGS_MODULE"] = "siteloom.settings"
+    env["SITELOOM_DEMO"] = "1"
+    env["PYTHONPATH"] = str(app)
+    env.pop("DATABASE_URL", None)
+    try:
+        proc = subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                "import django; django.setup(); from django.conf import settings; print(settings.DATA_DIR)",
+            ],
+            cwd=app,
+            env=env,
+            capture_output=True,
+            text=True,
+        )
+    finally:
+        for path in [app, *app.rglob("*")]:
+            path.chmod(path.stat().st_mode | 0o200)
+    assert proc.returncode == 0, proc.stderr
+    assert proc.stdout.strip() == "/tmp/siteloom"
+
+
 def test_demo_accepts_provider_host_and_rejects_unknown(settings):
     settings.ALLOWED_HOSTS = [
         "siteloom.apps.grok.bot",
